@@ -1,0 +1,20 @@
+# Made-up jobs for the prototype. No real customer, site or serial number.
+jobs:
+  - id: SOLAR-101
+    title: Earthing connection loose
+    site: Demo house 1, Jaipur
+    pack: solar_earthing
+    assigned_days_ago: 2
+    fields: {inverter_serial: GT5K-24071188}
+  - id: SOLAR-102
+    title: Earthing wire corroded at array
+    site: Demo house 2, Jaipur
+    pack: solar_earthing
+    assigned_days_ago: 9
+    fields: {inverter_serial: GT3K-24090412}
+  - id: FIRE-201
+    title: Extinguisher check, second floor
+    site: Demo college block B
+    pack: fire_extinguisher
+    assigned_days_ago: 1
+    fields: {asset_tag: FE-140}
