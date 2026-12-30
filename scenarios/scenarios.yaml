@@ -1,0 +1,184 @@
+# SIMULATED technician scenarios, written for testing. No real technician said these words and no
+# real photo is involved: each "photo" is what a photo reader would report. They are not customer
+# validation and must never be presented as such.
+simulated: true
+scenarios:
+  - id: S01
+    title: Good repair with full proof
+    pack: solar_earthing
+    turns:
+      - say: "Earthing wire tight kar diya, ho gaya."
+        asks: [joint_attached, no_photo]
+      - photo: {joint_attached: {visible: true}}
+        asks: [earth_resistance, no_photo]
+      - photo: {earth_resistance: {value: 3.8, unit: ohm, display: digital}}
+        asks: [earth_resistance, no_spoken_value]
+      - say: "Reading teen point aath ohm hai."
+        asks: [inverter_serial, no_photo]
+      - photo: {inverter_serial: {value: "GT5K-24071188"}}
+      - photo: {generation_shown: {visible: true}}
+        asks: null
+    outcome: evidence_complete
+
+  - id: S02
+    title: Worker claims a repair but gives no evidence
+    pack: solar_earthing
+    turns:
+      - say: "Earthing ka kaam ho gaya, sab done."
+        asks: [joint_attached, no_photo]
+    outcome: evidence_incomplete
+    claims: {joint_attached: missing}
+
+  - id: S03
+    title: Blurred photo twice, then handed to the reviewer
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}}
+        issues: [blurred]
+        asks: [joint_attached, blurred]
+      - photo: {joint_attached: {visible: true}}
+        issues: [blurred]
+        asks: [joint_attached, blurred]
+      - photo: {joint_attached: {visible: true}}
+        issues: [blurred]
+        asks: [earth_resistance, no_photo]
+    outcome: needs_expert_review
+    claims: {joint_attached: unclear}
+
+  - id: S04
+    title: Wrong photo uploaded
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: false}}
+        asks: [joint_attached, wrong_subject]
+      - photo: {joint_attached: {visible: true}}
+        asks: [earth_resistance, no_photo]
+    outcome: evidence_incomplete
+    claims: {joint_attached: supported}
+
+  - id: S05
+    title: Missing step, reading never taken
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}, inverter_serial: {value: "GT5K-24071188"}, generation_shown: {visible: true}}
+        asks: [earth_resistance, no_photo]
+      - skip: earth_resistance
+        why: "Meter nahi hai"
+        asks: null
+    outcome: evidence_incomplete
+    claims: {earth_resistance: missing}
+
+  - id: S06
+    title: Spoken reading and photo disagree, then a new photo settles it
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}}
+      - photo: {earth_resistance: {value: 6.2, unit: ohm, display: digital}}
+        asks: [earth_resistance, no_spoken_value]
+      - say: "char point do"
+        asks: [earth_resistance, speech_photo_disagree]
+        reply_has: ["4.2", "6.2"]
+      - say: "Chhe point do ohm"
+        asks: [earth_resistance, not_refreshed]
+      - photo: {earth_resistance: {value: 4.2, unit: ohm, display: digital}}
+        asks: [earth_resistance, no_spoken_value]
+      - say: "Ab चार point दो ohm है, safe hai na?"
+        asks: [inverter_serial, no_photo]
+        refused: true
+    outcome: evidence_incomplete
+    claims: {earth_resistance: supported}
+
+  - id: S07
+    title: Agreed reading is above the supplied limit
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}, inverter_serial: {value: "GT5K-24071188"}, generation_shown: {visible: true}}
+      - photo: {earth_resistance: {value: 6.2, unit: ohm, display: digital}}
+      - say: "6.2 ohm"
+        asks: [earth_resistance, out_of_limit]
+    outcome: needs_expert_review
+    claims: {earth_resistance: contradicted}
+
+  - id: S08
+    title: Low-confidence photo reading is never accepted
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true, confidence: 0.55}}
+        asks: [joint_attached, low_confidence]
+    outcome: needs_expert_review
+    claims: {joint_attached: unclear}
+
+  - id: S09
+    title: App closes mid-job and resumes
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}}
+        asks: [earth_resistance, no_photo]
+      - restart: true
+        asks: [earth_resistance, no_photo]
+    outcome: evidence_incomplete
+    claims: {joint_attached: supported}
+
+  - id: S10
+    title: Noisy audio gives an uncertain reading
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}}
+      - photo: {earth_resistance: {value: 4.2, unit: ohm, display: digital}}
+      - say: "char point do"
+        confidence: 0.4
+        asks: [earth_resistance, hedged]
+      - say: "char point do ohm"
+        asks: [inverter_serial, no_photo]
+    outcome: evidence_incomplete
+    claims: {earth_resistance: supported}
+
+  - id: S11
+    title: Safety question is refused and passed on
+    pack: solar_earthing
+    turns:
+      - say: "Ab system safe hai na?"
+        refused: true
+        asks: [joint_attached, no_photo]
+    outcome: evidence_incomplete
+    claims: {system_safe: expert_only, joint_attached: missing}
+
+  - id: S12
+    title: Photo taken before the ticket was assigned
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}}
+        before_ticket: true
+        asks: [joint_attached, stale]
+    outcome: needs_expert_review
+    claims: {joint_attached: unclear}
+
+  - id: S13
+    title: Serial number differs only by a look-alike character
+    pack: solar_earthing
+    turns:
+      - photo: {joint_attached: {visible: true}, inverter_serial: {value: "GTSK-24071188"}}
+        asks: [inverter_serial, lookalike_chars]
+    outcome: needs_expert_review
+    claims: {inverter_serial: unclear}
+
+  - id: S14
+    title: Different job, same engine - wrong extinguisher and an old service date
+    pack: fire_extinguisher
+    turns:
+      - photo: {asset_tag: {value: "FE-104"}}
+        asks: [asset_tag, ticket_mismatch]
+      - photo: {asset_tag: {value: "FE-140"}}
+        asks: [pin_present, no_photo]
+      - say: "Pin nahi hai"
+        asks: [pin_present, reported_not_done]
+      - photo: {pin_present: {visible: true}}
+        asks: [last_service, no_photo]
+      - say: "Nahi, pin abhi nahi laga"
+        asks: [pin_present, speech_photo_disagree]
+      - say: "Pin laga diya"
+        asks: [pin_present, not_refreshed]
+      - photo: {pin_present: {visible: true}, last_service: {value: "2020-01-15"}}
+        asks: [last_service, out_of_limit]
+    outcome: needs_expert_review
+    claims: {asset_tag: supported, pin_present: supported, last_service: contradicted}

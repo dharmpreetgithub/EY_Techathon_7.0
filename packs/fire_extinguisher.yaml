@@ -1,0 +1,34 @@
+id: fire_extinguisher
+version: "0.1"
+name: Fire extinguisher routine check
+source_note: >
+  Our own demonstration pack, written to show that the engine is not tied to solar. The 365-day
+  limit is an example value, not a quoted regulation.
+claims:
+  - id: asset_tag
+    statement: The extinguisher is the one named on the job
+    kind: identity
+    priority: 1
+    ticket_field: asset_tag
+    keywords: [tag]
+    subject: {hi-en: asset tag, en: the asset tag}
+    ask: {hi-en: "Asset tag ki photo lijiye.", en: "Please photograph the asset tag."}
+  - id: pin_present
+    statement: The safety pin and seal are in place
+    kind: presence
+    priority: 2
+    keywords: [pin, seal, पिन]
+    subject: {hi-en: pin aur seal, en: the pin and seal}
+    ask: {hi-en: "Pin aur seal ki close-up photo lijiye.", en: "Please take a close-up of the pin and seal."}
+  - id: last_service
+    statement: The last service date is within the supplied limit
+    kind: date
+    priority: 3
+    rule: {max_age_days: 365}
+    keywords: [service]
+    subject: {hi-en: service sticker, en: the service sticker}
+    ask: {hi-en: "Service sticker ki photo lijiye.", en: "Please photograph the service sticker."}
+  - id: will_work
+    statement: The extinguisher will work in a fire
+    kind: expert_only
+barred_patterns: ['\bkaam karega\b', '\bwill (it )?work\b']

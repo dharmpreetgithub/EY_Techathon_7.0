@@ -1,0 +1,51 @@
+id: solar_earthing
+version: "0.1"
+name: Rooftop solar earthing defect, proof of rectification
+source_note: >
+  Our own demonstration pack, not issued by EY or MNRE. The 5 ohm limit is from the PM Surya Ghar
+  operational guidelines (June 2024). Photo time and location rules follow trade-press reports of
+  the October 2026 defect-proof instructions. Check both against the current official text.
+claims:
+  - id: joint_attached
+    statement: The earthing wire is attached at the reported joint
+    kind: presence
+    priority: 1
+    keywords: [earthing, earth wire, अर्थिंग]
+    subject: {hi-en: earthing joint, en: the earthing joint}
+    ask:
+      hi-en: "Earthing joint ki close-up photo lijiye."
+      en: "Please take a close-up photo of the earthing joint."
+  - id: earth_resistance
+    statement: The recorded earth resistance is 5 ohm or less
+    kind: measurement
+    priority: 2
+    needs_speech: true
+    rule: {unit: ohm, max: 5, tolerance: 0.05}
+    keywords: [reading, resistance, ohm, रीडिंग, ओम]
+    subject: {hi-en: earth resistance, en: the earth resistance}
+    ask:
+      hi-en: "Earth resistance naap kar meter ki photo lijiye, aur reading boliye."
+      en: "Measure the earth resistance, photograph the meter and say the reading."
+  - id: inverter_serial
+    statement: The inverter is the one named on the ticket
+    kind: identity
+    priority: 3
+    ticket_field: inverter_serial
+    keywords: [serial]
+    subject: {hi-en: inverter label, en: the inverter label}
+    ask:
+      hi-en: "Inverter ke serial number label ki photo lijiye."
+      en: "Please photograph the inverter's serial number label."
+  - id: generation_shown
+    statement: The inverter display or app shows cumulative generation
+    kind: presence
+    priority: 4
+    keywords: [generation, जनरेशन]
+    subject: {hi-en: total generation display, en: the total generation display}
+    ask:
+      hi-en: "Inverter display par total generation ki photo lijiye."
+      en: "Please photograph the total generation on the inverter display."
+  - id: system_safe
+    statement: The system is electrically safe to operate
+    kind: expert_only
+barred_patterns: ['\bcurrent (nahi )?lagega\b', '\bchalu kar']
