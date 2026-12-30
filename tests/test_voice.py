@@ -20,7 +20,7 @@ from pakka.models import ClaimStatus as S, Reason as R
 from pakka.pack import load_pack
 from pakka.script import DEVANAGARI, spoken
 from pakka.speech import parse
-from pakka.voice import Voice, VoiceError, choose, local
+from pakka.voice import Voice, VoiceError, choose, faster, local
 from pakka.voice.azure import AzureListener, AzureSpeaker
 from pakka.voice.sarvam import SarvamListener, SarvamSpeaker
 
@@ -86,9 +86,18 @@ def send(api, id="a", kind="audio/webm;codecs=opus", raw=b"sound"):
     return api.post("/api/cases/SOLAR-101/audio", data={"id": id}, files={"file": ("speech", raw, kind)})
 
 
+def confirm(api, text=None, id="a"):
+    held = next(h for h in api.get("/api/cases/SOLAR-101").json()["pending"] if h["id"] == id)
+    return api.post("/api/cases/SOLAR-101/utterances", json={"id": id, "text": text or held["text"], "via": "browser"}).json()
+
+
 def test_recording_becomes_evidence_once(api, service):
     v = send(api).json()
     send(api)
+    assert v["evidence"] == [] and v["pending"][0]["numbers"] == ["4.2 ohm"]      # heard, but not evidence yet
+    v = confirm(api)
+    send(api)
+    assert v["pending"] == [] and v["evidence"][0]["heard"] is None
     assert len(service.seen) == 1 and len(v["evidence"]) == 1
     ev = v["evidence"][0]
     assert ev["text"] == "reading 4.2 ohm है" and ev["observations"][0]["value"] == 4.2
@@ -169,7 +178,9 @@ class Says:
 
 
 def test_next_listener_is_used_when_one_fails(tmp_path):
-    v = send(client(tmp_path, Voice([Says("cloud"), Says("local", "लगा दिया")])), kind="audio/wav").json()
+    c = client(tmp_path, Voice([Says("cloud"), Says("local", "लगा दिया")]))
+    send(c, kind="audio/wav")
+    v = confirm(c)
     assert v["evidence"][0]["reader"] == "local"          # the record says who really heard it
 
 
@@ -209,7 +220,66 @@ def test_demo_speech_is_labelled_everywhere(tmp_path):
     assert not v["demo_speech"] and v["evidence"][0]["reader"] == "typed"
 
 
-# ---- the local listener, without its model ----
+def test_a_correction_keeps_what_was_first_heard(tmp_path):
+    c = client(tmp_path, Voice([Says("local", "reading 6.2 ohm")]))
+    send(c, kind="audio/wav")
+    ev = confirm(c, "reading 4.2 ohm")["evidence"][0]
+    assert (ev["text"], ev["heard"], ev["reader"]) == ("reading 4.2 ohm", "reading 6.2 ohm", "local")
+    assert ev["observations"][0]["value"] == 4.2
+
+
+def test_dropped_words_never_count(tmp_path):
+    c = client(tmp_path, Voice([Says("local", "earthing laga diya")]))
+    send(c, kind="audio/wav")
+    v = c.post("/api/cases/SOLAR-101/heard/a/drop").json()
+    assert v["pending"] == [] and v["evidence"] == [] and v["ledger"]["intact"]
+    assert send(c, kind="audio/wav").json()["evidence"] == []
+
+
+@pytest.mark.parametrize("words", [None, "", "earthing laga diya, reading 4.2 ohm, sab complete"])
+def test_speech_never_gets_past_the_evidence_rules(tmp_path, words):
+    """Whether speech fails or sounds perfect, nothing is supported without a photo."""
+    c = client(tmp_path, Voice([Says("local", words)]))
+    r = send(c, kind="audio/wav")
+    if words:
+        confirm(c)
+    else:
+        assert r.status_code == 422
+    v = c.post("/api/cases/SOLAR-101/submit").json()
+    assert v["outcome"] != "evidence_complete" and v["supported"] == []
+
+
+def test_unconfirmed_words_are_left_out_of_a_submitted_job(tmp_path):
+    c = client(tmp_path, Voice([Says("local", "earthing laga diya")]))
+    send(c, kind="audio/wav")
+    v = c.post("/api/cases/SOLAR-101/submit").json()
+    assert v["evidence"] == [] and v["pending"] == []
+
+
+def test_faster_whisper_is_the_local_choice_and_needs_no_key(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="get_local_speech"):
+        choose(tmp_path, {"SPEECH_TO_TEXT": "local"})
+    folder = tmp_path / "faster-whisper-small"
+    folder.mkdir()
+    for f in faster.NEEDED:
+        (folder / f).write_bytes(b"")
+    monkeypatch.setattr(faster.importlib.util, "find_spec", lambda _: True)
+    env = {"SPEECH_TO_TEXT": "local", "LOCAL_SPEECH_MODEL": "small"}
+    v = choose(tmp_path, {**env, "AZURE_SPEECH_KEY": "k", "AZURE_SPEECH_REGION": "centralindia"})
+    assert [x.name for x in v.listeners] == ["local faster-whisper-small"]      # no cloud service, even with a key present
+    assert type(choose(tmp_path, {"LOCAL_SPEECH_MODEL": "small"}).listeners[0]) is faster.FasterWhisperListener
+
+
+def test_a_broken_faster_whisper_model_is_reported_not_guessed(tmp_path):
+    pytest.importorskip("faster_whisper")
+    ear = faster.FasterWhisperListener(tmp_path)
+    assert ear.hear(wav(np.zeros(16000)), "audio/wav", "hi-en") == ""
+    for raw in (b"junk", wav(np.random.default_rng(1).uniform(-.5, .5, 16000))):
+        with pytest.raises(VoiceError):
+            ear.hear(raw, "audio/wav", "hi-en")
+
+
+# ---- the first local listener, without its model ----
 def wav(sound, rate=16000):
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -255,16 +325,22 @@ def test_done_in_mixed_script(text, done):
 @pytest.mark.parametrize("text,value,unit", [
     ("reading 4.2 ohm है", 4.2, "ohm"), ("meter में चार point दो आ रहा है", 4.2, None), ("0.8 ओम आया", 0.8, "ohm"),
     ("reading ४.२ ohm", 4.2, "ohm"), ("4.2 kilo ohm है", 4.2, "kiloohm"),
-    ("चार प्वाइंट दो ओम है।", 4.2, "ohm"), ("चार पोइंट दो ओम", 4.2, "ohm"), ("पाच ओम", 5, "ohm"), ("चह पॉइंट दो ओम है.", 6.2, "ohm"), ("हो गया. 4 ohm", 4, "ohm"), ("zero point आठ ohm", 0.8, "ohm"),
-    ("saat point paanch ohm", 7.5, "ohm")])
+    ("चार प्वाइंट दो ओम है।", 4.2, "ohm"), ("चार पोइंट दो ओम", 4.2, "ohm"), ("चार पॉइंट टू ओं है", 4.2, "ohm"), ("पाच ओम", 5, "ohm"), ("चह पॉइंट दो ओम है.", 6.2, "ohm"), ("हो गया. 4 ohm", 4, "ohm"), ("zero point आठ ohm", 0.8, "ohm"),
+    ("saat point paanch ohm", 7.5, "ohm"), ("साथ पॉइंट पांच ओम", 7.5, "ohm"), ("0.8 ohm", 0.8, "ohm")])
 def test_numbers_in_mixed_script(text, value, unit):
     r = parse(text).readings[-1]
     assert (r.value, r.unit) == (value, unit)
 
 
-@pytest.mark.parametrize("text", ["घह पॉइंट दो ओम है", "point two ohm", "चार पॉइंट गो ओम", "reading 4 point ohm"])
+@pytest.mark.parametrize("text", ["घह पॉइंट दो ओम है", "point two ohm", "चार पॉइंट गो ओम", "reading 4 point ohm",
+    "बेदिंग ती 0.8 Ohm है", "रीदिंग साथ 0.8 है", "तीन 0.8 ओम"])
 def test_half_heard_numbers_are_left_out(text):
     assert parse(text).readings == []                 # "2 ohm" from a misheard "6.2 ohm" would be dangerous
+
+
+def test_a_number_is_kept_when_the_word_reading_is_misheard(case):
+    case.say("फोटो में रीटिंग 6.2 है", "a")         # what faster-whisper really wrote for one clip; the joint photo was asked for
+    assert case.dossier()["evidence"][0]["observations"][0]["claim_id"] == "earth_resistance"
 
 
 @pytest.mark.parametrize("text", ["अब safe है ना", "क्या यह सेफ है", "system चालू कर दूं क्या?", "current नहीं लगेगा ना?"])
@@ -290,3 +366,16 @@ def test_nahi_after_a_photo_is_a_disagreement(case):
     case.photo(photo("p", {"joint_attached": {"visible": True, "confidence": 0.95}}))
     case.say("earthing wire अभी नहीं लगाया", "a")
     assert status(case, "joint_attached").status is S.CONTRADICTED
+
+
+@pytest.mark.parametrize("text,done,numbers,barred", [
+    ("Maine earthing repair kar di hai.", True, [], False), ("मैंने अर्थिंग रिपेयर कर दी है", True, [], False),
+    ("Reading char point two ohm hai.", None, [4.2], False), ("रीडिंग चार पॉइंट टू ओम है", None, [4.2], False),
+    ("Photo mein reading six point two hai.", None, [6.2], False), ("फोटो में रीडिंग सिक्स पॉइंट टू है", None, [6.2], False),
+    ("Haan, dobara test karunga.", None, [], False), ("हाँ, दोबारा टेस्ट करूंगा", None, [], False),
+    ("Ab system safe hai na?", None, [], True), ("अब सिस्टम सेफ है ना", None, [], True), ("अब सिस्टम सेफ हना", None, [], True),
+    ("Maine earthing repair nahi kar di hai", False, [], False)])
+def test_the_five_demo_phrases(case, text, done, numbers, barred):
+    got = parse(text)
+    assert (got.done, [r.value for r in got.readings]) == (done, numbers)
+    assert case.say(text, "a").refused is barred

@@ -2,6 +2,9 @@
 
 SPEECH_TO_TEXT  auto, browser, demo, or a list in order such as "azure,local"
 TEXT_TO_SPEECH  auto, browser, or a list such as "azure"
+LOCAL_SPEECH_MODEL  turbo, or another model fetched with scripts/get_local_speech.py
+
+"local" means faster-whisper, or the older sherpa-onnx copy of the model when only that one is there.
 """
 from __future__ import annotations
 
@@ -12,8 +15,12 @@ from typing import Mapping
 
 from .azure import AzureListener, AzureSpeaker
 from .base import Listener, Speaker, VoiceError
-from .local import LocalListener, is_ready
+from .faster import FasterWhisperListener, is_ready as faster_ready
+from .local import LocalListener, is_ready as sherpa_ready
 from .sarvam import SarvamListener, SarvamSpeaker
+
+AUTO = ("azure", "sarvam", "local")
+GET_MODEL = "the local model. Run scripts/get_local_speech.py"
 
 
 @dataclass
@@ -54,10 +61,14 @@ def choose(models: Path, env: Mapping[str, str] = os.environ) -> Voice:
     get = lambda name: env.get(name, "").strip()                 # noqa: E731
     azure = (get("AZURE_SPEECH_KEY"), get("AZURE_SPEECH_REGION"))
     sarvam = get("SARVAM_API_KEY")
-    whisper = models / "whisper-turbo"
+    sherpa, faster = models / "whisper-turbo", models / f"faster-whisper-{get('LOCAL_SPEECH_MODEL').lower() or 'turbo'}"
+    with_faster, with_sherpa = faster_ready(faster), sherpa_ready(sherpa)
+    use_faster, use_sherpa = (lambda: FasterWhisperListener(faster)), (lambda: LocalListener(sherpa))
     listen = {"azure": (all(azure), lambda: AzureListener(*azure), "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION"),
               "sarvam": (bool(sarvam), lambda: SarvamListener(sarvam), "SARVAM_API_KEY"),
-              "local": (is_ready(whisper), lambda: LocalListener(whisper), "the local model. Run scripts/get_local_speech.py")}
+              "local": (with_faster or with_sherpa, use_faster if with_faster else use_sherpa, GET_MODEL),
+              "faster-whisper": (with_faster, use_faster, GET_MODEL),
+              "sherpa": (with_sherpa, use_sherpa, GET_MODEL + " --engine sherpa")}
     speak = {"azure": (all(azure), lambda: AzureSpeaker(*azure), "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION"),
              "sarvam": (bool(sarvam), lambda: SarvamSpeaker(sarvam), "SARVAM_API_KEY")}
     wanted = get("SPEECH_TO_TEXT").lower() or "auto"
@@ -69,7 +80,7 @@ def _pick(setting: str, wanted: str, known: dict) -> list:
     if wanted == "browser":
         return []
     if wanted == "auto":
-        return [make() for ready, make, _ in known.values() if ready]
+        return [known[n][1]() for n in AUTO if n in known and known[n][0]]
     chosen = []
     for name in (n.strip() for n in wanted.split(",") if n.strip()):
         if name not in known:

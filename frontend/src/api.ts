@@ -5,7 +5,7 @@ export interface Observation {
   display: string | null; confidence: number; hedged: boolean; locator: string
 }
 export interface Evidence {
-  id: string; source: 'photo' | 'speech'; captured_at: string | null; text: string | null
+  id: string; source: 'photo' | 'speech'; captured_at: string | null; text: string | null; heard?: string | null
   issues: string[]; reader: string | null; observations: Observation[]
 }
 export interface Claim {
@@ -16,6 +16,8 @@ export interface Message {
   who: 'copilot' | 'worker' | 'reviewer'; at: string; text?: string; photo?: string; claims?: string[]
   skipped?: string; refused?: boolean; decision?: string
 }
+/** Words a speech service heard. They count for nothing until the worker confirms them. */
+export interface Heard { id: string; text: string; numbers: string[] }
 export type Phase = 'open' | 'submitted' | 'accepted' | 'taken_over'
 export type Outcome = 'evidence_complete' | 'evidence_incomplete' | 'needs_expert_review'
 export interface CaseView {
@@ -23,7 +25,7 @@ export interface CaseView {
   ticket: { id: string; title: string; assigned_at: string; lat: number | null; lon: number | null; fields: Record<string, string> }
   task_pack: { id: string; version: string; name: string }
   ask: { claim: string; reason: string; text: string } | null
-  claims: Claim[]; messages: Message[]; evidence: Evidence[]; questions_refused: string[]
+  claims: Claim[]; messages: Message[]; pending?: Heard[]; evidence: Evidence[]; questions_refused: string[]
   past_disagreements: { claim: string; reason: string; text: string }[]
   reviews: { decision: string; note: string; reviewer: string; at: string }[]
   ledger: { entries: number; last_hash: string; intact: boolean }

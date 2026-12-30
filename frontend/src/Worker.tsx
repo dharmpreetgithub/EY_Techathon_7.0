@@ -1,8 +1,9 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { call, CaseView, getCase, post, Refused, remember } from './api'
+import { call, CaseView, getCase, Heard, post, Refused, remember } from './api'
 import { Clash, Mark, OUTCOME, PHASE, Simulated } from './parts'
 import { PhotoSheet, Taken } from './PhotoSheet'
 import { add, Capture, flush, waiting } from './queue'
+import { Confirm } from './Confirm'
 import { canListen, canRecord, hush, listen, record, speak, speakFrom } from './voice'
 
 const newId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -14,6 +15,9 @@ export function Worker({ id }: { id: string }) {
   const [error, setError] = useState('')
   const [queued, setQueued] = useState(0)
   const [heard, setHeard] = useState<string | null>(null)       // null = not listening
+  const [draft, setDraft] = useState<(Heard & { confidence: number }) | null>(null)   // heard by the browser, not confirmed yet
+  const [settled, setSettled] = useState<string[]>([])         // answered here, perhaps still waiting to be sent
+  const [thinking, setThinking] = useState(false)               // a recording is being turned into words
   const [typing, setTyping] = useState(false)
   const [camera, setCamera] = useState(false)
   const [simulate, setSimulate] = useState(true)
@@ -26,6 +30,10 @@ export function Worker({ id }: { id: string }) {
 
   const show = useCallback((next: CaseView, aloud = true) => {
     setV(next)
+    if (next.pending?.length) {
+      if (aloud && !quiet.current) speak(next.lang === 'en' ? `I heard: ${next.pending[0].text}` : `Maine suna: ${next.pending[0].text}`, next.lang)
+      return
+    }
     const last = [...next.messages].reverse().find((m) => m.who === 'copilot')
     if (!aloud || !last?.text || quiet.current) return
     if (serverVoice.current) speakFrom(`/api/cases/${next.case}/speech?n=${next.messages.length}`, last.text, next.lang)
@@ -66,7 +74,7 @@ export function Worker({ id }: { id: string }) {
     if (listens === 'server' && canRecord) {
       setError(''); setHeard('Speak now, then tap Stop.')
       stopListening.current = record({
-        done: (file) => { setHeard(null); capture({ kind: 'audio', caseId: id, id: newId(), file }) },
+        done: (file) => { setHeard(null); setThinking(true); capture({ kind: 'audio', caseId: id, id: newId(), file }).finally(() => setThinking(false)) },
         failed: (why) => { setHeard(null); setError(why) },
       })
       return
@@ -75,9 +83,18 @@ export function Worker({ id }: { id: string }) {
     setError(''); setHeard('')
     stopListening.current = listen(v!.lang, {
       heard: setHeard,
-      done: (t, c) => { setHeard(null); say(t, 'browser', c) },
+      done: (t, c) => { setHeard(null); setDraft({ id: newId(), text: t, numbers: [], confidence: c }) },
       failed: (why) => { setHeard(null); setError(why) },
     })
+  }
+  const agree = (h: Heard, text: string) => {
+    setSettled((s) => [...s, h.id]); setDraft(null)
+    capture({ kind: 'say', caseId: id, id: h.id, text, confidence: draft?.confidence ?? 1, via: 'browser', heard: h.text })
+  }
+  const again = (h: Heard) => {
+    if (draft) setDraft(null)
+    else { setSettled((s) => [...s, h.id]); post<CaseView>(`/cases/${id}/heard/${h.id}/drop`).then((x) => show(remember(x), false)).catch(() => {}) }
+    talk()
   }
   const photo = async (t: Taken) => {
     setCamera(false)
@@ -97,13 +114,14 @@ export function Worker({ id }: { id: string }) {
   if (!v) return <main className="worker"><p>{error || 'Loading job…'}</p>{error && <a href="#/">Back to jobs</a>}</main>
   const checks = v.claims.filter((c) => c.kind !== 'expert_only'), ready = checks.filter((c) => c.status === 'supported').length
   const target = v.ask && checks.find((c) => c.claim_id === v.ask!.claim), last = v.messages.at(-1)
+  const unsure = draft ?? v.pending?.find((h) => !settled.includes(h.id))
   const returned = v.phase === 'open' ? v.reviews.at(-1) : undefined
   const refused = last?.who === 'copilot' && last.refused
   return (
     <main className="worker">
       <header className="bar"><a href="#/" aria-label="Back to jobs">←</a><span><b>{v.ticket.title}</b><small>{v.case}</small></span>
         <button className="quiet" aria-pressed={muted} onClick={() => { setMuted(!muted); localStorage.setItem('muted', muted ? '0' : '1'); hush() }}>{muted ? 'Voice off' : 'Voice on'}</button></header>
-      {queued > 0 && <p className="offline" role="status">{queued} saved on this phone. Waiting to send.</p>}
+      {queued > 0 && !thinking && <p className="offline" role="status">{queued} saved on this phone. Waiting to send.</p>}
       {returned && <p className="returned"><b>Reviewer sent this back:</b> {returned.note}</p>}
 
       {v.phase !== 'open' ? (
@@ -133,13 +151,15 @@ export function Worker({ id }: { id: string }) {
         }}><input name="t" autoFocus autoComplete="off" maxLength={1000} aria-label="Type what you would say" placeholder="4.2 ohm" /><button>Send</button></form>}
         {samples && <div className="samples" role="group" aria-label="Demo speech"><p><b>Demo speech.</b> Pick a sentence. Nothing is being heard.</p>
           {samples.map((s) => <button key={s} onClick={() => { setSamples(null); say(s, 'demo') }}>{s}</button>)}</div>}
+        {unsure && heard === null && <Confirm key={unsure.id} heard={unsure} onYes={(t) => agree(unsure, t)} onAgain={() => again(unsure)} />}
+        {thinking && <p className="heard" role="status">Working out what you said…</p>}
         {heard !== null && <p className="heard" aria-live="polite">{heard || 'Listening…'}</p>}
         <div className="keys">
           <button onClick={() => { hush(); setCamera(true) }}>Photo</button>
-          <button className={`talk ${heard !== null ? 'on' : ''}`} onClick={talk}>{heard !== null ? 'Stop' : 'Talk'}</button>
+          <button className={`talk ${heard !== null ? 'on' : ''}`} disabled={thinking} onClick={talk}>{heard !== null ? 'Stop' : 'Talk'}</button>
           <button aria-pressed={typing} onClick={() => setTyping(!typing)}>Type</button>
         </div>
-        {(!v.ask || ready > 0) && <button className={v.ask ? 'quiet' : 'main'} disabled={queued > 0} onClick={() => {
+        {(!v.ask || ready > 0) && <button className={v.ask ? 'quiet' : 'main'} disabled={queued > 0 || Boolean(unsure)} onClick={() => {
           if (!v.ask || confirm('Some checks are still open. Send it to the reviewer anyway?')) act('submit')
         }}>Send to reviewer</button>}
       </footer>}

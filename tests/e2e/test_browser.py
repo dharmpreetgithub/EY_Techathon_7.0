@@ -62,12 +62,16 @@ def video(tmp_path_factory):
     return f
 
 
+MODEL = ROOT / "models/faster-whisper-turbo/model.bin"
+
+
 @pytest.fixture
 def ctx(video):
     with sync_api.sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None,
                                args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
-                                     f"--use-file-for-fake-video-capture={video}"])
+                                     f"--use-file-for-fake-video-capture={video}",
+                                     *([f"--use-file-for-fake-audio-capture={os.environ['SPOKEN_WAV']}%noloop"] if os.environ.get("SPOKEN_WAV") else [])])
         c = b.new_context(viewport={"width": 390, "height": 844}, permissions=["camera", "microphone"])
         c.add_init_script(FAKE_SPEECH)
         c.set_default_timeout(8000)
@@ -93,9 +97,11 @@ def snap(page, fill=None, after=0):
     page.get_by_role("button", name="Use photo").click()
 
 
-def say(page, words):
+def say(page, words, confirm=True):
     page.evaluate("w => { window.__say = w }", words)
     page.get_by_role("button", name="Talk", exact=True).click()
+    if confirm:
+        page.get_by_role("button", name="Yes, send").click()
 
 
 def meter(value):
@@ -164,7 +170,7 @@ def test_captures_survive_a_lost_signal_and_a_restart(url, ctx):
     ctx.set_offline(True)
     snap(page)
     sync_api.expect(page.locator(".offline")).to_contain_text("1 saved")
-    say(page, "earthing wire laga diya")   # the phone's speech service needs a signal, so the words are typed
+    say(page, "earthing wire laga diya", confirm=False)   # the phone's speech service needs a signal, so the words are typed
     sync_api.expect(page.get_by_role("alert")).to_contain_text("Type instead")
     page.get_by_role("button", name="Type", exact=True).click()
     page.get_by_label("Type what you would say").fill("earthing wire laga diya")
@@ -211,7 +217,19 @@ def test_recorded_speech_is_sent_and_answered_aloud(url, ctx):
         page.get_by_role("button", name="Stop", exact=True).click()
 
     talk()
+    sync_api.expect(page.get_by_label("I heard this")).to_have_value("earthing wire लगा दिया है")
+    shot(page, "11-confirm")
+    page.reload()                      # it waits on the server, so a restart does not lose it
+    page.get_by_role("button", name="Say it again").click()
+    page.wait_for_timeout(900)
+    page.get_by_role("button", name="Stop", exact=True).click()
+    page.get_by_label("I heard this").fill("earthing wire अभी नहीं लगाया")
+    page.get_by_role("button", name="Send corrected").click()
     page.get_by_text("Conversation").click()
+    sync_api.expect(page.locator(".log li.worker")).to_have_count(1)
+    sync_api.expect(page.locator(".log")).to_contain_text("अभी नहीं लगाया")
+    talk()
+    page.get_by_role("button", name="Yes, send").click()
     sync_api.expect(page.locator(".log")).to_contain_text("earthing wire लगा दिया है")
     page.wait_for_timeout(500)
     assert played and set(played) <= {200, 206}
@@ -220,7 +238,8 @@ def test_recorded_speech_is_sent_and_answered_aloud(url, ctx):
     sync_api.expect(page.locator(".offline")).to_contain_text("1 saved")
     ctx.set_offline(False)
     sync_api.expect(page.locator(".offline")).to_have_count(0, timeout=12000)
-    sync_api.expect(page.locator(".log li.worker")).to_have_count(2)
+    page.get_by_role("button", name="Yes, send").click()
+    sync_api.expect(page.locator(".log li.worker")).to_have_count(3)
     assert not ctx.errors
 
 
@@ -237,4 +256,25 @@ def test_demo_speech_says_it_is_a_demo(url, ctx):
     page.get_by_role("button", name="अब safe है ना?").click()
     sync_api.expect(page.locator(".refused")).to_contain_text("decide nahi kar sakta")
     sync_api.expect(page.locator(".sim")).to_contain_text("Demo speech")
+    assert not ctx.errors
+
+
+@pytest.mark.skipif(not (MODEL.exists() and os.environ.get("SPOKEN_WAV")), reason="needs the local model and SPOKEN_WAV")
+@pytest.mark.parametrize("url", ["fake_speech_app:local"], indirect=True)
+def test_real_local_model_through_the_microphone(url, ctx):
+    """Plays SPOKEN_WAV, a recording of someone saying "reading char point two ohm hai", into the browser's microphone."""
+    page = ctx.new_page()
+    page.goto(url)
+    page.get_by_role("button", name="Earthing connection loose").click()
+    sync_api.expect(page.locator(".ask h1")).to_contain_text("Earthing joint")
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name="Talk", exact=True).click()
+    page.wait_for_timeout(5000)
+    page.get_by_role("button", name="Stop", exact=True).click()
+    sync_api.expect(page.get_by_text("Working out what you said")).to_be_visible()
+    sync_api.expect(page.locator(".confirm")).to_contain_text("Number: 4.2", timeout=60000)
+    shot(page, "12-local-speech")
+    page.get_by_role("button", name="Yes, send").click()
+    sync_api.expect(page.locator(".log li.worker")).to_have_count(1)
+    sync_api.expect(page.get_by_text("0 of 4 ready")).to_be_visible()      # words alone prove nothing
     assert not ctx.errors

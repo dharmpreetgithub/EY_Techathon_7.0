@@ -8,7 +8,7 @@ GENERIC_BARRED = [
     r"\bcertif(y|ied|icate)\b", r"\bguarantee\b", r"\bfit for use\b",
     r"\b(pass|approve|approved)\b", r"सेफ्टी", r"सर्टिफ", r"गारंटी", r"अप्रूव",
 ]
-QUESTION = re.compile(r"\?|\b(kya|na|right|is it|can i|should i)\b|क्या|(?<![\u0900-\u097F])ना(?![\u0900-\u097F])|chalu kar|चालू कर", re.I)
+QUESTION = re.compile(r"\?|\b(kya|na|right|is it|can i|should i)\b|क्या|(?<![\u0900-\u097F])(?:है|ह)?ना(?![\u0900-\u097F])|chalu kar|चालू कर", re.I)
 
 REFUSAL = {
     "hi-en": "Yeh main decide nahi kar sakta. Aapka sawaal qualified reviewer ke liye note kar liya hai.",

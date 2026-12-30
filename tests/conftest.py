@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from pakka.pack import load_pack
 from pakka.session import Case
 
 ROOT = Path(__file__).parent.parent
+os.environ["SPEECH_TO_TEXT"] = os.environ["TEXT_TO_SPEECH"] = "browser"     # a test must not open the big local model by accident
 ASSIGNED = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
 FIELDS = {"solar_earthing": {"inverter_serial": "GT5K-24071188"}, "fire_extinguisher": {"asset_tag": "FE-140"}}
 

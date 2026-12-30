@@ -1,6 +1,10 @@
 """The real app with a stand-in for the speech service, so the browser test needs no key and no network."""
+from pathlib import Path
+
 from pakka.api import create_app
-from pakka.voice import Voice
+from pakka.voice import Voice, choose
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class Stand:
@@ -20,3 +24,8 @@ def create():
 
 def demo():
     return create_app(voice=Voice(demo=True))
+
+
+def local():
+    """The real model on this computer."""
+    return create_app(voice=choose(ROOT / "models", {"SPEECH_TO_TEXT": "local", "TEXT_TO_SPEECH": "browser"}))

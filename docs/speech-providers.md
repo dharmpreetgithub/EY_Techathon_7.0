@@ -3,19 +3,20 @@
 Checked on 30 December 2026 from the providers' own pages unless marked. Prices and limits change, so check again
 before relying on them.
 
-**Choice: Azure AI Speech, with Whisper on this computer as the fallback.** Azure covers listening and speaking with
+**In use: faster-whisper on this computer.** It is free and needs no account. Azure and Sarvam stay available as options.
+Of the three cloud services compared here, Azure is the best fit. It covers listening and speaking with
 one key, needs no approval wait, and offers full-time university students credit without a card. This is a choice on
 access and fit. It is **not** a finding that Azure hears Hindi-English best.
 
 | | Azure AI Speech | Google Cloud Speech | Bhashini | Whisper turbo, on this computer |
 | --- | --- | --- | --- | --- |
 | Hindi and English in one sentence | LLM Speech is multilingual and handles several languages in one file. The page does not promise mixing inside a sentence [1][2] | Chirp 3 supports Hindi. "Auto" picks the main language. Mixing inside a sentence is not described [5] | Not stated on the pages read | Not promised. Tried here on computer-made voices only |
-| Getting access | Azure account, one key and a region | Google Cloud project, billing and service credentials | Registration and approval, usually 1 to 2 business days [7] | No account. One 540 MB download |
+| Getting access | Azure account, one key and a region | Google Cloud project, billing and service credentials | Registration and approval, usually 1 to 2 business days [7] | No account. One 1.6 GB download |
 | Listed price | About $1 an hour for standard real-time speech; free tier of 5 hours a month for real-time speech [3]. No free amount was found for LLM Speech | $0.016 a minute for V2 [6] | Not stated | Free |
 | Student offer | $100 credit, no card, for full-time university students [4] | Not checked | Not checked | Not needed |
 | Speaking | Hindi and Indian English voices, same key | Separate product | Offered | Not included. The browser speaks |
-| Delay | No published figure found. Not measured | No published figure found. Not measured | Not stated | 1.4 to 4.4 seconds a clip on a 2-thread test |
-| Work to connect | Low: one web request each way | Medium: credentials and region set-up | Medium: approval, then its own request format | Low once downloaded, but needs about 1 GB of disk |
+| Delay | No published figure found. Not measured | No published figure found. Not measured | Not stated | About 4 to 5 seconds a clip on 4 processor threads |
+| Work to connect | Low: one web request each way | Medium: credentials and region set-up | Medium: approval, then its own request format | Low once downloaded, but needs 1.6 GB of disk and 2.2 GB of memory |
 
 No independent test comparing these on Hindi-English field speech was found. The way to settle it is to record a small
 set of real sentences and run `scripts/check_speech.py` on each service.
@@ -42,12 +43,26 @@ the one that heard the words.
 
 ## What has been tried
 
-- **Azure and Sarvam:** the request and every failure path, against stand-ins. Neither has turned a real recording into
-  words here. Sarvam refused both keys it was given.
-- **Whisper turbo:** run for real through the app, on short phrases from two computer-made Hindi voices. It got simple
-  readings and "nahi" right most of the time, and misheard "earthing" and one "chhah" (six). These voices are clean and
-  even, so this is a check that it works, not an accuracy result.
-- **A real person's voice:** not tried with any service.
+Last run on 30 December 2026. Every voice below was **made by a computer** (two Hindi voices). They are clean and even, so
+this shows that the parts work. It is not an accuracy figure, and no person's voice has been tried yet.
 
-One misheard clip turned "6.2 ohm" into "2 ohm". The number reader now drops a number when one side of "point" was not
-understood, and the app asks again.
+"Understood" means that the app found the right number, the right done or not done, and the right questions for the reviewer.
+
+| Test, with faster-whisper turbo | Clips | Understood | Notes |
+| --- | --- | --- | --- |
+| The five demo phrases, at two speeds | 20 | 20 | "Reading" and "repair" were sometimes misspelt |
+| Ten other phrases: numbers, "nahi", "baaki", "ho gaya", half with added noise | 20 | 18 | Two numbers were half heard. The app now drops them and asks again |
+
+The five phrases: "Maine earthing repair kar di hai", "Reading char point two ohm hai", "Photo mein reading six point two hai",
+"Haan, dobara test karunga", "Ab system safe hai na?".
+
+In the two failures, "teen point aath" (3.8) and "saat point paanch" (7.5) both came back as 0.8. A reading of 0.8 ohm would
+pass a 5 ohm limit. The number reader now throws away a number that follows a cut-off number word, and the technician
+also sees every number before sending it. A mishearing with no such trace would still get through if nobody notices it.
+
+The question "current lagega kya?" was misheard in both voices, so the app would not have recognised it as one for the reviewer.
+
+The small model understood 10 of the same 20 clips, so it is not a good choice for Hindi.
+
+One recording was also played into the browser's microphone, and went through the running app to the confirm step.
+Azure and Sarvam have only been run against stand-ins. Sarvam refused both keys it was given.

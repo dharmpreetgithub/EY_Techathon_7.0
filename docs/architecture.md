@@ -24,7 +24,7 @@ flowchart LR
 | Data | `pack.py` | Loads and checks a task pack |
 | Data | `ledger.py` | Append-only record with chained hashes, in SQLite |
 | Reading | `speech.py` | Finds numbers, "done", "not done" and doubt in the words |
-| Reading | `voice/` | Separate listeners and speakers: Azure, Sarvam, and Whisper on this computer. `choose.py` picks them from the settings |
+| Reading | `voice/` | Separate listeners and speakers: faster-whisper on this computer, Azure, Sarvam and an older local engine. `choose.py` picks them from the settings |
 | Reading | `script.py` | Writes the fixed Hindi wording in Devanagari for the voice |
 | Reading | `photos.py` | Checks the image: format, blur, darkness, time and file fingerprint |
 | Reading | `readers.py` | Says what a photo shows. Only the simulated reader exists so far |
@@ -47,6 +47,7 @@ flowchart LR
 ## Rules
 
 - Each claim is supported, contradicted, missing, unclear or expert only.
+- Heard words are held until the technician confirms or corrects them. Both versions stay in the record.
 - Speech alone never supports a claim.
 - Low confidence can only make a claim unclear.
 - When speech and photo disagree, only a different, later photo settles it.
@@ -62,6 +63,7 @@ flowchart LR
 | `POST /api/cases` | Opens a job, or resumes it |
 | `GET /api/cases/{id}` | Current state, next request, evidence and record check |
 | `POST /api/cases/{id}/utterances`, `/audio`, `/photos` | Adds evidence. Resending the same id has no effect |
+| `POST /api/cases/{id}/heard/{evidence}/drop` | Throws away held words, to say them again |
 | `GET /api/cases/{id}/demo-speech` | The sample sentences for demo mode |
 | `GET /api/cases/{id}/speech` | The newest reply as sound. It can't voice any other text |
 | `POST /api/cases/{id}/skip`, `/submit`, `/review` | Leaves an item open, sends to the reviewer, records the decision |

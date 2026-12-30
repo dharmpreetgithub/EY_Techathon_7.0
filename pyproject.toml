@@ -11,8 +11,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-# Listening on this computer. Version 2 of the library is not tested.
-local-speech = ["sherpa-onnx>=1.13,<2"]
+# Listening on this computer.
+# faster-whisper 1.2.1 fails with version 19 of av, its sound decoder.
+local-speech = ["faster-whisper>=1.2,<2", "av<19", "sounddevice>=0.4.6"]
+# The first local engine, still supported. Version 2 of the library is not tested.
+local-speech-sherpa = ["sherpa-onnx>=1.13,<2"]
 e2e = ["playwright>=1.45"]
 
 [build-system]

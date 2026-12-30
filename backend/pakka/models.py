@@ -73,6 +73,7 @@ class Evidence(Strict):
     lon: float | None = None
     issues: list[Literal["blurred", "dark"]] = []
     text: str | None = None
+    heard: str | None = None      # what the speech service wrote, when the worker corrected it
     reader: str | None = None     # what produced the observations, e.g. "simulated"
     observations: list[Observation] = []
 

@@ -28,7 +28,8 @@ The readings above are simulated, and the pictures are generated test patterns.
 | Saving on the phone without a signal | Built and tested in Chromium |
 | Photo checks: blur, darkness, capture time, repeated file | Built. Limits were set on generated images and need tuning on real photos |
 | Voice through Azure AI Speech (or Sarvam) | Built. Tested with stand-ins, **not yet with the live service** |
-| Listening on this computer, no account | Built. Run for real on computer-made voices, **not yet on a person's voice** |
+| Listening on this computer with faster-whisper, free, no account | Built. Run for real on computer-made voices, **not yet on a person's voice** |
+| Confirming or correcting what was heard | Built. Words count only after the technician agrees, and a correction keeps the first version |
 | Demo speech | Built. Sample sentences to pick from, labelled as demo on every screen |
 | Reading what a photo shows | **Simulated.** The value is typed in, and the screens say so |
 | Vision model, sign-in, hosting | **Not built yet** |
@@ -97,35 +98,53 @@ to Google. The on-computer option sends nothing. The app keeps the words and dro
 
 ### Turn on speech
 
-Pick any of these. With nothing set up, the browser listens and speaks. Restart the app after a change.
+With nothing set up, the browser listens and speaks. Restart the app after a change.
 
-**Azure AI Speech (recommended).** Full-time university students can get credit without a card at
-[Azure for Students](https://azure.microsoft.com/en-in/free/students).
+#### Free speech on this computer (recommended for the demo)
+
+Nothing is paid for, no key is needed, and the sound stays on your computer. It needs about 1.6 GB of disk, 2.2 GB of
+free memory while it runs, and a 64-bit Python from 3.11 to 3.13. The browser speaks the replies.
+
+Windows (PowerShell), in the project folder:
+
+```powershell
+.venv\Scripts\Activate.ps1
+pip install -e ".[local-speech]"
+python scripts/get_local_speech.py
+python scripts/check_speech.py --record
+```
+
+On macOS or Linux, use `source .venv/bin/activate` for the first line. The rest is the same.
+
+- The third line downloads the model once, checks it, and sets `.env` to use it. If the download stops, run it again.
+  Any keys in `.env` stay as they are.
+- The fourth line asks you to read five phrases into the microphone and says how the app understood each one.
+- If Windows reports a missing DLL, install the
+  [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) (x64).
+- If the microphone is blocked, open Windows Settings, then Privacy & security, then Microphone, and allow desktop apps.
+
+Then start the app. Tap Talk, speak, and tap Stop. After a few seconds the app shows what it heard. Tap **Yes, send**,
+fix the words, or tap **Say it again**.
+
+#### Azure AI Speech (optional)
 
 1. In the [Azure portal](https://portal.azure.com), create a **Speech** resource in the region **Central India**.
 2. Open **Keys and Endpoint** on that resource, and copy Key 1.
-3. Open `.env` (on Windows: `notepad .env`). Put the key after `AZURE_SPEECH_KEY=` and `centralindia` after
-   `AZURE_SPEECH_REGION=`, with no spaces or quotes.
-4. Run `python scripts/check_speech.py`. It uses a little of your credit.
+3. In `.env`, put the key after `AZURE_SPEECH_KEY=` and `centralindia` after `AZURE_SPEECH_REGION=`, with no spaces or
+   quotes. Set `SPEECH_TO_TEXT=azure,local` to fall back to this computer.
 
-**On this computer, with no account.** This listens only, so the browser still does the speaking.
+#### Demo mode
 
-```bash
-pip install -e ".[local-speech]"
-python scripts/get_local_speech.py      # downloads 540 MB once, and uses 1 GB of disk
-```
+Set `SPEECH_TO_TEXT=demo`. Talk then offers sample sentences and hears nothing. The phone, the reviewer screen and the
+dossier all say so.
 
-**Demo mode.** Set `SPEECH_TO_TEXT=demo`. Talk then offers sample sentences and hears nothing. The phone, the reviewer
-screen and the dossier all say so.
-
-To try your own recordings: `python scripts/check_speech.py my-recording.wav` (16-bit mono WAV, 30 seconds at most).
-Why Azure was chosen, and what has been tried, is in [docs/speech-providers.md](docs/speech-providers.md).
+How the services compare, and every speech result so far, is in [docs/speech-providers.md](docs/speech-providers.md).
 
 ### Try the main case
 
 1. Open "Earthing connection loose" and take any sharp photo of the joint.
 2. Take a photo for the earth resistance and enter 6.2 as the simulated reading.
-3. Tap Talk and say "char point do", or tap Type and enter it. The app shows 4.2 against 6.2.
+3. Tap Talk, say "reading char point do ohm hai" and tap Yes, send. Or tap Type and enter it. The app shows 4.2 against 6.2.
 4. Take a new photo and enter 4.2. The item is settled. Sending the old photo again would not settle it.
 5. Ask "Ab safe hai na?". The app declines and leaves the question for the reviewer.
 
@@ -137,7 +156,8 @@ Settings live in `.env`, which Git ignores. `.env.example` lists them without re
 | --- | --- | --- |
 | `PAKKA_READER` | `simulated`, or `none` to send photos with no reading | `simulated` |
 | `PAKKA_DATA` | Where cases and photos are kept | `data` |
-| `SPEECH_TO_TEXT` | `auto`, `browser`, `demo`, or a list such as `azure,local`, tried in order | `auto` |
+| `SPEECH_TO_TEXT` | `local`, `auto`, `browser`, `demo`, or a list such as `azure,local`, tried in order | `auto` |
+| `LOCAL_SPEECH_MODEL` | `turbo` or `small`. Small is much worse at Hindi numbers | `turbo` |
 | `TEXT_TO_SPEECH` | `auto`, `browser`, or a list such as `azure` | `auto` |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Turn on Azure speech | empty |
 | `SARVAM_API_KEY` | Turns on Sarvam speech | empty |
@@ -148,6 +168,8 @@ Settings live in `.env`, which Git ignores. `.env.example` lists them without re
 ```bash
 pytest --ignore=tests/e2e          # rules, scenarios, server and secret check
 python scripts/demo.py S06         # one simulated case as text (S01 to S14)
+python scripts/check_speech.py --record                # your voice, five phrases
+python scripts/check_speech.py my-recording.wav        # your own WAV, MP3, OGG or WEBM file
 ```
 
 The browser tests and what each group proves are in [docs/testing.md](docs/testing.md).
@@ -185,6 +207,8 @@ How the parts fit together, and the API, are in [docs/architecture.md](docs/arch
 ## Known limits
 
 - The speech services used give no usable confidence score. A misheard number is caught only when it differs from the photo.
+- On this computer, a phrase took 4 to 5 seconds on a 4-core test machine. A slower laptop will take longer.
+- Local speech sometimes misspells words, mostly "reading" and "repair". The number is what matters, so check it before you send.
 - A misheard "done" can't support a claim by itself, because every claim needs a photo.
 - There is no sign-in. Anyone who can open the address can act as technician or reviewer, so keep it on your computer.
 - The record shows accidental or partial edits. Someone with full file access could rebuild it.

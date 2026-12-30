@@ -17,7 +17,7 @@ function EvidenceList({ v, claim }: { v: CaseView; claim: Claim }) {
   if (!list.length) return <p className="fine">No evidence was given for this.</p>
   return <ul className="proof">{list.map((e) => (
     <li key={e.id} className={used.has(e.id) ? 'used' : ''}>
-      {e.source === 'photo' ? <a href={`/api/cases/${v.case}/photos/${e.id}`} target="_blank" rel="noreferrer"><img src={`/api/cases/${v.case}/photos/${e.id}`} alt={`Photo for ${claim.name}`} /></a> : <blockquote>“{e.text}”</blockquote>}
+      {e.source === 'photo' ? <a href={`/api/cases/${v.case}/photos/${e.id}`} target="_blank" rel="noreferrer"><img src={`/api/cases/${v.case}/photos/${e.id}`} alt={`Photo for ${claim.name}`} /></a> : <blockquote>“{e.text}”{e.heard && <small>Corrected by the technician. The app first heard: “{e.heard}”</small>}</blockquote>}
       <dl><div><dt>Read as</dt><dd>{readAs(e, claim.claim_id)}</dd></div>
         {e.source === 'photo' && <div><dt>Taken</dt><dd>{when(e.captured_at)}</dd></div>}
         {e.issues.length > 0 && <div><dt>Problem</dt><dd>{e.issues.join(', ')}</dd></div>}

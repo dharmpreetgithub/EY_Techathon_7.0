@@ -114,6 +114,26 @@ class Case:
         return any(e.type in ("evidence", "refused") and evidence_id in (e.payload.get("id"), e.payload.get("evidence_id"))
                    for e in self.ledger.events(self.id))
 
+    # ---- words from a speech service wait here until the worker agrees with them ----
+    def hold(self, text: str, evidence_id: str, reader: str) -> None:
+        """Keeps what was heard. It is not evidence yet, and the rules never see it."""
+        self._must_be_open()
+        self.ledger.append(self.id, "heard", {"id": evidence_id, "text": text, "reader": reader})
+
+    def drop(self, evidence_id: str) -> None:
+        self._must_be_open()
+        if any(h["id"] == evidence_id for h in self.pending()):
+            self.ledger.append(self.id, "dropped", {"id": evidence_id})
+
+    def held(self, evidence_id: str) -> dict | None:
+        return next((e.payload for e in self.ledger.events(self.id) if e.type == "heard" and e.payload["id"] == evidence_id), None)
+
+    def pending(self) -> list[dict]:
+        events = self.ledger.events(self.id)
+        gone = {e.payload.get("evidence_id") or e.payload.get("id") for e in events if e.type in ("evidence", "refused", "dropped")}
+        return [{**e.payload, "numbers": [f"{r.value:g} {r.unit or ''}".strip() for r in speech.readings(e.payload["text"])]}
+                for e in events if e.type == "heard" and e.payload["id"] not in gone]
+
     def submit(self) -> None:
         self._must_be_open()
         self.ledger.append(self.id, "submitted", {"outcome": outcome(self.results()).value})
@@ -127,23 +147,28 @@ class Case:
             raise ValueError("say why, so the worker knows what to do")
         self.ledger.append(self.id, "reviewed", {"decision": decision, "note": note.strip(), "reviewer": reviewer})
 
-    def say(self, text: str, evidence_id: str, confidence: float = 1.0, reader: str | None = None) -> Reply:
+    def say(self, text: str, evidence_id: str, confidence: float = 1.0, reader: str | None = None,
+            heard: str | None = None) -> Reply:
         self._must_be_open()
+        heard = heard if heard and heard.strip() != text.strip() else None
         parts = speech.clauses(text)
         barred = [p for p in parts if is_barred_question(p, self.pack.barred_patterns)]
         rest = " ".join(p for p in parts if p not in barred)
         if barred:
-            self.ledger.append(self.id, "refused", {"question": " ".join(barred), "evidence_id": evidence_id, "reader": reader})
+            self.ledger.append(self.id, "refused", {"question": " ".join(barred), "evidence_id": evidence_id, "reader": reader,
+                                                   "heard": heard})
             if rest:      # keep the report that came with the question
-                self._record_speech(rest, text, evidence_id, confidence, reader)
+                self._record_speech(rest, text, evidence_id, confidence, reader, heard)
             follow = self._next()
             return self._spoken(Reply(check_outbound(f"{REFUSAL[self.lang]} {follow.text}"),
                                       follow.asking_for, follow.reason, True))
-        self._record_speech(text, text, evidence_id, confidence, reader)
+        self._record_speech(text, text, evidence_id, confidence, reader, heard)
         return self._spoken(self._next())
 
-    def _record_speech(self, heard: str, full: str, evidence_id: str, confidence: float, reader: str | None) -> None:
-        ev = Evidence(id=evidence_id, source="speech", text=full, reader=reader, observations=self._observe(heard, confidence))
+    def _record_speech(self, report: str, full: str, evidence_id: str, confidence: float, reader: str | None,
+                       heard: str | None) -> None:
+        ev = Evidence(id=evidence_id, source="speech", text=full, heard=heard, reader=reader,
+                      observations=self._observe(report, confidence))
         self.ledger.append(self.id, "evidence", ev.model_dump(mode="json"))
 
     def photo(self, ev: Evidence) -> Reply:
@@ -162,9 +187,12 @@ class Case:
     def _observe(self, text: str, confidence: float) -> list[Observation]:
         parsed, low, asked = speech.parse(text), text.lower(), self._asked()
         named = [c for c in self.pack.claims if any(k.lower() in low for k in c.keywords)]
+        obs, readings = [], list(parsed.readings)
+        measured = [c for c in self.pack.claims if c.kind == "measurement"]
+        if not named and len(measured) == 1 and any(r.unit or r.value % 1 for r in readings):
+            named = measured                   # a number with a unit or a point can only be the one reading in this job
         if not named and asked:
             named = [self.pack.claim(asked)]
-        obs, readings = [], list(parsed.readings)
         for c in named:
             if c.kind == "presence" and parsed.done is not None:
                 obs.append(Observation(claim_id=c.id, visible=parsed.done, hedged=parsed.hedged,
@@ -217,7 +245,7 @@ class Case:
         return {**self.dossier(), "phase": self.phase(), "lang": self.lang, "ask": self.current_ask(),
                 "claims": [{**r.model_dump(mode="json"), "kind": self.pack.claim(r.claim_id).kind,
                             "name": self.pack.claim(r.claim_id).subject.get("en", r.statement)} for r in results],
-                "messages": messages, "opened_at": events[0].at, "updated_at": events[-1].at}
+                "messages": messages, "pending": self.pending() if self.phase() == "open" else [], "opened_at": events[0].at, "updated_at": events[-1].at}
 
     def dossier(self) -> dict:
         results, events = self.results(), self.ledger.events(self.id)

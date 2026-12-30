@@ -12,24 +12,27 @@ _ROMAN = """zero=0 shunya=0 ek=1 one=1 do=2 two=2 teen=3 tin=3 three=3 char=4 ch
 paanch=5 panch=5 five=5 chhe=6 che=6 chhah=6 six=6 saat=7 sat=7 seven=7 aath=8 aat=8 eight=8
 nau=9 nine=9 das=10 dus=10 ten=10 gyarah=11 eleven=11 barah=12 twelve=12 pandrah=15 fifteen=15
 bees=20 twenty=20 pachees=25 tees=30 thirty=30 pachas=50 fifty=50 sau=100 hundred=100"""
-_DEVA = """शून्य=0 एक=1 दो=2 तीन=3 चार=4 पांच=5 पाँच=5 पाच=5 छह=6 छः=6 छे=6 छ=6 छै=6 चह=6 सात=7 आठ=8 नौ=9 दस=10
-ग्यारह=11 बारह=12 पंद्रह=15 बीस=20 पच्चीस=25 तीस=30 पचास=50 सौ=100"""
+_DEVA = """शून्य=0 एक=1 दो=2 तीन=3 चार=4 पांच=5 पाँच=5 पाच=5 छह=6 छः=6 छे=6 छ=6 छै=6 चह=6 सात=7 साथ=7 आठ=8 नौ=9 दस=10
+ग्यारह=11 बारह=12 पंद्रह=15 बीस=20 पच्चीस=25 तीस=30 पचास=50 सौ=100
+ज़ीरो=0 जीरो=0 वन=1 टू=2 थ्री=3 फोर=4 फ़ोर=4 फाइव=5 फ़ाइव=5 फाईव=5 सिक्स=6 सेवन=7 एट=8 नाइन=9 टेन=10"""
 NUM = {k: int(v) for k, v in (p.split("=") for p in (_ROMAN + " " + _DEVA).split())}
 POINT = re.compile(r"point|dashamlav|दशमलव|\.|प(?:्व|़)?[ाोॉ]?[ंँ]?[इईएय]?[िी]?[ंँ]?न?्?ट")     # "point" is spelt many ways in Hindi
 
 # "do" and "sat" are also ordinary words, so alone they only count next to a unit or "point".
-AMBIGUOUS = {"do", "दो", "sat", "ek", "एक", "one", "che", "छे", "छ", "चह"}
+AMBIGUOUS = {"do", "दो", "sat", "ek", "एक", "one", "che", "छे", "छ", "चह", "वन", "टू", "एट", "साथ"}
+CUT_SHORT = {"ती", "ति", "चा", "सा", "पा", "पाथ"}       # what is left when a number word is half heard
 
 UNITS = {
-    "ohm": {"ohm", "ohms", "om", "ओम", "ओह्म", "ω"},
+    "ohm": {"ohm", "ohms", "om", "ओम", "ओं", "औम", "ओह्म", "ω"},
     "kiloohm": {"kiloohm", "kilohm", "kohm", "किलोओम"},
     "volt": {"volt", "volts", "v", "वोल्ट"},
     "bar": {"bar", "बार"},
 }
 NEG = {"nahi", "nahin", "nai", "nhi", "nahee", "not", "didn", "isn", "hasn", "haven", "no", "mat", "नहीं", "नही"}
-PENDING = {"baaki", "baki", "pending", "बाकी"}
+PENDING = {"baaki", "baki", "pending", "बाकी", "बाखी"}
 DONE = {"done", "tight", "fixed", "lagaya", "laga", "gaya", "diya", "complete",
         "गया", "दिया", "लगाया", "लगा", "टाइट"}
+KAR_DIYA = re.compile(r"\b(kar|ho)\s+(di|dii|diya|liya|li|chuka|chuki)\b|(कर|हो)\s+(दी|दिया|लिया|ली|चुका|चुकी)(?![\u0900-\u097F])")
 NO_PROBLEM = re.compile(
     r"(koi|कोई)\s+(problem|dikkat|issue|दिक्कत|प्रॉब्लम)\s+(nahi|nahin|नहीं|नही)|no (problem|issue)")
 HEDGE = re.compile(r"\b(shayad|lagta|lagbhag|andaza|maybe|around|approx\w*|probably)\b|शायद|लगता|लगभग|अंदाज")
@@ -87,6 +90,9 @@ def readings(text: str) -> list[Reading]:
     toks, out, i = _tokens(text), [], 0
     while i < len(toks):
         t = toks[i]
+        if (t in NUM or t in CUT_SHORT) and i + 1 < len(toks) and re.fullmatch(r"0\.\d+", toks[i + 1]):
+            i += 2                             # "teen point aath" can come back as "ती 0.8", which must not pass as 0.8
+            continue
         is_digit = bool(re.fullmatch(r"\d+(?:\.\d+)?", t))
         if not (is_digit or t in NUM):
             i += 1
@@ -125,6 +131,6 @@ def parse(text: str) -> Parsed:
     done: bool | None = None
     if toks & NEG or toks & PENDING:
         done = False
-    elif toks & DONE:
+    elif toks & DONE or any(KAR_DIYA.search(c) for c in clauses(cleaned) if not ASKING.search(c)):
         done = True
     return Parsed(readings(text), done, bool(HEDGE.search(low)))

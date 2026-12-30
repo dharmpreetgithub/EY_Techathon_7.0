@@ -103,3 +103,8 @@ input, select, textarea { width: 100%; min-height: 48px; padding: .5rem .75rem; 
 
 .samples { display: grid; gap: .4rem; max-height: 45dvh; overflow: auto; margin-bottom: .6rem; } .samples p { margin: 0; }
 .samples button { text-align: left; font-weight: 500; }
+.confirm { display: grid !important; gap: .5rem; margin-bottom: .6rem; } .confirm label { font-weight: 700; } .confirm p { margin: 0; font-size: 1.1rem; }
+.confirm textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1.2rem; color: var(--ink); background: #fff; border: 0; border-radius: 8px; padding: .6rem; resize: none; }
+.confirm div { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.proof blockquote small { display: block; font-size: .85rem; margin-top: .3rem; }
+.confirm .yes { background: #fff; color: var(--ink); }

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Iterator, Literal
@@ -37,6 +38,7 @@ class Utterance(Strict):
     text: Annotated[str, Field(min_length=1, max_length=1000)]
     confidence: Annotated[float, Field(ge=0, le=1)] = 1.0
     via: Literal["typed", "browser", "demo"] = "typed"
+    heard: Annotated[str | None, Field(max_length=1000)] = None      # the browser's own words, before any correction
 
 
 class Skip(Strict):
@@ -60,6 +62,9 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     jobs = {j["id"]: j for j in yaml.safe_load((root / "scenarios/jobs.yaml").read_text(encoding="utf-8"))["jobs"]}
     photo_reader = READERS[reader or os.environ.get("PAKKA_READER", "simulated")]()
     voice = voice or choose(root / "models")
+    for first in voice.listeners[:1]:            # a local model takes seconds to open, so start now
+        if hasattr(first, "warm"):
+            threading.Thread(target=first.warm, daemon=True).start()
     samples = yaml.safe_load((root / "scenarios/demo_speech.yaml").read_text(encoding="utf-8")) if voice.demo else {}
     app = FastAPI(title="Pakka Saboot", version="0.2.0")
 
@@ -135,7 +140,9 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     def utterance(case_id: Id, body: Utterance, led: Led):
         case = load(led, case_id)
         if not case.has_evidence(body.id):          # a resend after a lost reply is not a second statement
-            case.say(body.text, body.id, body.confidence, "demo" if voice.demo and body.via != "typed" else body.via)
+            held = case.held(body.id)               # if the server heard it, the server says what it heard
+            reader = held["reader"] if held else "demo" if voice.demo and body.via != "typed" else body.via
+            case.say(body.text, body.id, body.confidence, reader, held["text"] if held else body.heard)
         return case.view()
 
     @app.get("/api/cases/{case_id}/demo-speech")
@@ -144,8 +151,9 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
 
     @app.post("/api/cases/{case_id}/audio")
     def add_audio(case_id: Id, led: Led, file: Annotated[UploadFile, File()], id: Annotated[str, Form(pattern=SAFE_ID)]):
+        """Turns a recording into words and holds them. They become evidence when the worker confirms them."""
         case = load(led, case_id)
-        if case.has_evidence(id):
+        if case.has_evidence(id) or case.held(id):
             return case.view()
         if case.phase() != "open":
             raise CaseClosed(case_id)
@@ -155,7 +163,13 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
         words, heard_by = voice.hear(raw, file.content_type or "", case.lang, case.pack.vocabulary())
         if not words:
             raise VoiceError("I could not hear that. Tap Talk and try again, or type.", retry=False)
-        case.say(words[:1000], id, reader=heard_by)
+        case.hold(words[:1000], id, heard_by)
+        return case.view()
+
+    @app.post("/api/cases/{case_id}/heard/{evidence_id}/drop")
+    def drop_heard(case_id: Id, evidence_id: Id, led: Led):
+        case = load(led, case_id)
+        case.drop(evidence_id)
         return case.view()
 
     @app.get("/api/cases/{case_id}/speech")
