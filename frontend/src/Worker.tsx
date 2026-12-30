@@ -1,0 +1,127 @@
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { call, CaseView, getCase, post, Refused, remember } from './api'
+import { Clash, Mark, OUTCOME, PHASE, Simulated } from './parts'
+import { PhotoSheet, Taken } from './PhotoSheet'
+import { add, Capture, flush, waiting } from './queue'
+import { canListen, hush, listen, speak } from './voice'
+
+const newId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+const where = () => new Promise<Record<string, string>>((ok) => navigator.geolocation?.getCurrentPosition(
+  (p) => ok({ lat: String(p.coords.latitude), lon: String(p.coords.longitude) }), () => ok({}), { timeout: 5000, maximumAge: 60000 }) ?? ok({}))
+
+export function Worker({ id }: { id: string }) {
+  const [v, setV] = useState<CaseView | null>(null)
+  const [error, setError] = useState('')
+  const [queued, setQueued] = useState(0)
+  const [heard, setHeard] = useState<string | null>(null)       // null = not listening
+  const [typing, setTyping] = useState(false)
+  const [camera, setCamera] = useState(false)
+  const [simulate, setSimulate] = useState(true)
+  const [muted, setMuted] = useState(localStorage.getItem('muted') === '1')
+  const stopListening = useRef<(() => void) | null>(null)
+  const quiet = useRef(muted); quiet.current = muted
+
+  const show = useCallback((next: CaseView, aloud = true) => {
+    setV(next)
+    const last = [...next.messages].reverse().find((m) => m.who === 'copilot')
+    if (aloud && last?.text && !quiet.current) speak(last.text, next.lang)
+  }, [])
+  const sync = useCallback(async () => {
+    const { views, errors } = await flush()
+    const mine = views.filter((x) => x.case === id).at(-1)
+    if (mine) show(mine)
+    if (errors.length) setError(errors.at(-1)!)
+    setQueued(await waiting(id))
+  }, [id, show])
+
+  useEffect(() => {
+    getCase(id).then((x) => show(x, false)).catch((e) => setError(e instanceof Refused ? 'This job does not exist.' : 'This job could not be loaded. Check your signal.'))
+    call<{ photo_reader: string }>('/health').then((h) => setSimulate(h.photo_reader === 'simulated')).catch(() => {})
+    sync()
+    window.addEventListener('online', sync)
+    return () => { window.removeEventListener('online', sync); hush() }
+  }, [id, show, sync])
+  useEffect(() => {
+    if (!queued) return
+    const t = setInterval(sync, 5000)
+    return () => clearInterval(t)
+  }, [queued, sync])
+
+  const capture = async (c: Capture) => { setError(''); await add(c); setQueued(await waiting(id)); await sync() }
+  const say = (text: string, confidence = 1) => capture({ kind: 'say', caseId: id, id: newId(), text, confidence })
+  const talk = () => {
+    if (heard !== null) return stopListening.current?.()
+    if (!canListen) { setTyping(true); return setError('This browser has no voice input. Use Chrome, or type here.') }
+    setError(''); setHeard('')
+    stopListening.current = listen(v!.lang, {
+      heard: setHeard,
+      done: (t, c) => { setHeard(null); say(t, c) },
+      failed: (why) => { setHeard(null); setError(why) },
+    })
+  }
+  const photo = async (t: Taken) => {
+    setCamera(false)
+    const place = v!.ticket.lat !== null ? await where() : {}
+    const fields: Record<string, string> = { tz_offset: String(-new Date().getTimezoneOffset()), ...place }
+    if (t.capturedAt) fields.captured_at = t.capturedAt
+    if (t.simulated) fields.simulated = t.simulated
+    await capture({ kind: 'photo', caseId: id, id: newId(), claim: t.claim, file: t.file, fields })
+  }
+  const act = async (path: string, body?: unknown) => {
+    setError('')
+    try { show(remember(await post<CaseView>(`/cases/${id}/${path}`, body))) } catch (e) {
+      setError(e instanceof Refused ? e.message : 'No signal. Try this again when you are connected.')
+    }
+  }
+
+  if (!v) return <main className="worker"><p>{error || 'Loading job…'}</p>{error && <a href="#/">Back to jobs</a>}</main>
+  const checks = v.claims.filter((c) => c.kind !== 'expert_only'), ready = checks.filter((c) => c.status === 'supported').length
+  const target = v.ask && checks.find((c) => c.claim_id === v.ask!.claim), last = v.messages.at(-1)
+  const returned = v.phase === 'open' ? v.reviews.at(-1) : undefined
+  const refused = last?.who === 'copilot' && last.refused
+  return (
+    <main className="worker">
+      <header className="bar"><a href="#/" aria-label="Back to jobs">←</a><span><b>{v.ticket.title}</b><small>{v.case}</small></span>
+        <button className="quiet" aria-pressed={muted} onClick={() => { setMuted(!muted); localStorage.setItem('muted', muted ? '0' : '1'); hush() }}>{muted ? 'Voice off' : 'Voice on'}</button></header>
+      {queued > 0 && <p className="offline" role="status">{queued} saved on this phone. Waiting for a signal.</p>}
+      {returned && <p className="returned"><b>Reviewer sent this back:</b> {returned.note}</p>}
+
+      {v.phase !== 'open' ? (
+        <section className="ask"><h1>{PHASE[v.phase]}</h1><p>{OUTCOME[v.outcome]}. The reviewer decides what happens next.</p></section>
+      ) : (
+        <section className={`ask ${target?.status ?? 'done'}`} aria-live="polite">
+          {refused && <p className="refused">{last.text!.split('. ').slice(0, 2).join('. ')}.</p>}
+          <h1>{v.ask ? v.ask.text : last?.who === 'copilot' && !refused ? last.text : 'Nothing more is needed from you.'}</h1>
+          {target && <Clash claim={target} />}
+          {v.ask && <button className="quiet" onClick={() => act('skip', { claim: v.ask!.claim, why: 'Technician could not provide this' })}>I can't get this</button>}
+        </section>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <section className="checks"><h2>{ready} of {checks.length} ready</h2>
+        <ul>{checks.map((c) => <li key={c.claim_id} className={c.claim_id === v.ask?.claim ? 'now' : ''}><span>{c.name}</span><Mark s={c.status} /></li>)}</ul></section>
+      {v.simulated && <Simulated />}
+      <details className="log"><summary>Conversation</summary><ol>{v.messages.map((m, i) => (
+        <li key={i} className={m.who}>{m.photo ? <img src={`/api/cases/${v.case}/photos/${m.photo}`} alt="Photo you sent" loading="lazy" /> : m.skipped ? 'Skipped this check' : m.text || PHASE.accepted}</li>
+      ))}</ol></details>
+
+      {v.phase === 'open' && <footer className="dock">
+        {typing && <form onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault()
+          const box = e.currentTarget.elements.namedItem('t') as HTMLInputElement
+          if (box.value.trim()) { say(box.value.trim()); box.value = '' }
+        }}><input name="t" autoFocus autoComplete="off" maxLength={1000} aria-label="Type what you would say" placeholder="4.2 ohm" /><button>Send</button></form>}
+        {heard !== null && <p className="heard" aria-live="polite">{heard || 'Listening…'}</p>}
+        <div className="keys">
+          <button onClick={() => { hush(); setCamera(true) }}>Photo</button>
+          <button className={`talk ${heard !== null ? 'on' : ''}`} onClick={talk}>{heard !== null ? 'Stop' : 'Talk'}</button>
+          <button aria-pressed={typing} onClick={() => setTyping(!typing)}>Type</button>
+        </div>
+        {(!v.ask || ready > 0) && <button className={v.ask ? 'quiet' : 'main'} disabled={queued > 0} onClick={() => {
+          if (!v.ask || confirm('Some checks are still open. Send it to the reviewer anyway?')) act('submit')
+        }}>Send to reviewer</button>}
+      </footer>}
+      {camera && <PhotoSheet claims={checks} first={v.ask?.claim ?? checks[0].claim_id} simulate={simulate} onClose={() => setCamera(false)} onSend={photo} />}
+    </main>
+  )
+}

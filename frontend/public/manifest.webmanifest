@@ -1,0 +1,3 @@
+{ "name": "Pakka Saboot", "short_name": "Pakka Saboot", "start_url": "/", "display": "standalone",
+  "background_color": "#eef1ee", "theme_color": "#16211c",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
