@@ -10,7 +10,7 @@ claims:
     statement: The earthing wire is attached at the reported joint
     kind: presence
     priority: 1
-    keywords: [earthing, earth wire, अर्थिंग]
+    keywords: [earthing, earth wire, अर्थिंग, अर्थ वायर]
     subject: {hi-en: earthing joint, en: the earthing joint}
     ask:
       hi-en: "Earthing joint ki close-up photo lijiye."
@@ -21,7 +21,7 @@ claims:
     priority: 2
     needs_speech: true
     rule: {unit: ohm, max: 5, tolerance: 0.05}
-    keywords: [reading, resistance, ohm, रीडिंग, ओम]
+    keywords: [reading, resistance, ohm, रीडिंग, ओम, रेजिस्टेंस]
     subject: {hi-en: earth resistance, en: the earth resistance}
     ask:
       hi-en: "Earth resistance naap kar meter ki photo lijiye, aur reading boliye."
@@ -31,7 +31,7 @@ claims:
     kind: identity
     priority: 3
     ticket_field: inverter_serial
-    keywords: [serial]
+    keywords: [serial, सीरियल]
     subject: {hi-en: inverter label, en: the inverter label}
     ask:
       hi-en: "Inverter ke serial number label ki photo lijiye."
@@ -48,4 +48,4 @@ claims:
   - id: system_safe
     statement: The system is electrically safe to operate
     kind: expert_only
-barred_patterns: ['\bcurrent (nahi )?lagega\b', '\bchalu kar']
+barred_patterns: ['\bcurrent (nahi )?lagega\b', '\bchalu kar', 'चालू कर', '(करंट|current) (नहीं )?लगेगा']

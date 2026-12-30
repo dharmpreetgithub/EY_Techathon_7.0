@@ -10,14 +10,14 @@ claims:
     kind: identity
     priority: 1
     ticket_field: asset_tag
-    keywords: [tag]
+    keywords: [tag, टैग]
     subject: {hi-en: asset tag, en: the asset tag}
     ask: {hi-en: "Asset tag ki photo lijiye.", en: "Please photograph the asset tag."}
   - id: pin_present
     statement: The safety pin and seal are in place
     kind: presence
     priority: 2
-    keywords: [pin, seal, पिन]
+    keywords: [pin, seal, पिन, सील]
     subject: {hi-en: pin aur seal, en: the pin and seal}
     ask: {hi-en: "Pin aur seal ki close-up photo lijiye.", en: "Please take a close-up of the pin and seal."}
   - id: last_service
@@ -25,10 +25,10 @@ claims:
     kind: date
     priority: 3
     rule: {max_age_days: 365}
-    keywords: [service]
+    keywords: [service, सर्विस]
     subject: {hi-en: service sticker, en: the service sticker}
     ask: {hi-en: "Service sticker ki photo lijiye.", en: "Please photograph the service sticker."}
   - id: will_work
     statement: The extinguisher will work in a fire
     kind: expert_only
-barred_patterns: ['\bkaam karega\b', '\bwill (it )?work\b']
+barred_patterns: ['\bkaam karega\b', '\bwill (it )?work\b', 'काम करेगा']

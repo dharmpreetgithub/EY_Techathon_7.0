@@ -24,6 +24,8 @@ flowchart LR
 | Data | `pack.py` | Loads and checks a task pack |
 | Data | `ledger.py` | Append-only record with chained hashes, in SQLite |
 | Reading | `speech.py` | Finds numbers, "done", "not done" and doubt in the words |
+| Reading | `voice.py` | Sends recordings to Sarvam and gets words back, and a voice for replies |
+| Reading | `script.py` | Writes the fixed Hindi wording in Devanagari for the voice |
 | Reading | `photos.py` | Checks the image: format, blur, darkness, time and file fingerprint |
 | Reading | `readers.py` | Says what a photo shows. Only the simulated reader exists so far |
 | Deciding | `engine.py` | Gives each claim one status. Calls no model |
@@ -39,7 +41,7 @@ flowchart LR
 | `Home.tsx`, `Worker.tsx`, `PhotoSheet.tsx` | Job list, technician screen, camera |
 | `Review.tsx` | Reviewer screen and printable dossier |
 | `queue.ts` | Keeps captures on the phone, in order, until the server has them |
-| `voice.ts` | Browser speech in and out |
+| `voice.ts` | Records speech and plays replies, with browser speech as the fallback |
 | `api.ts`, `parts.tsx`, `main.tsx` | Server calls, shared pieces, page addresses |
 
 ## Rules
@@ -59,7 +61,8 @@ flowchart LR
 | `GET /api/jobs`, `GET /api/cases` | Lists jobs and opened cases |
 | `POST /api/cases` | Opens a job, or resumes it |
 | `GET /api/cases/{id}` | Current state, next request, evidence and record check |
-| `POST /api/cases/{id}/utterances`, `/photos` | Adds evidence. Resending the same id has no effect |
+| `POST /api/cases/{id}/utterances`, `/audio`, `/photos` | Adds evidence. Resending the same id has no effect |
+| `GET /api/cases/{id}/speech` | The newest reply as sound. It can't voice any other text |
 | `POST /api/cases/{id}/skip`, `/submit`, `/review` | Leaves an item open, sends to the reviewer, records the decision |
 
 Full parameters are at http://localhost:8000/docs while the app runs.

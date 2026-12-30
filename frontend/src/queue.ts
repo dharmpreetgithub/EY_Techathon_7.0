@@ -3,6 +3,7 @@ import { call, CaseView, Refused, remember } from './api'
 /** Captures wait here, in order, until the server has them. Each keeps its own id, so a resend is harmless. */
 export type Capture =
   | { kind: 'say'; caseId: string; id: string; text: string; confidence: number }
+  | { kind: 'audio'; caseId: string; id: string; file: Blob }
   | { kind: 'photo'; caseId: string; id: string; claim: string; file: Blob; fields: Record<string, string> }
 
 const db = new Promise<IDBDatabase>((ok, no) => {
@@ -23,6 +24,11 @@ async function deliver(c: Capture): Promise<CaseView> {
       body: JSON.stringify({ id: c.id, text: c.text, confidence: c.confidence }) }))
   }
   const form = new FormData()
+  if (c.kind === 'audio') {
+    form.set('id', c.id)
+    form.set('file', c.file, 'speech')
+    return remember(await call(`/cases/${c.caseId}/audio`, { method: 'POST', body: form }))
+  }
   Object.entries({ id: c.id, claim: c.claim, ...c.fields }).forEach(([k, v]) => form.set(k, v))
   form.set('file', c.file, 'photo.jpg')
   return remember(await call(`/cases/${c.caseId}/photos`, { method: 'POST', body: form }))

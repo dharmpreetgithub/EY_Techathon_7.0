@@ -127,7 +127,7 @@ class Case:
             raise ValueError("say why, so the worker knows what to do")
         self.ledger.append(self.id, "reviewed", {"decision": decision, "note": note.strip(), "reviewer": reviewer})
 
-    def say(self, text: str, evidence_id: str, confidence: float = 1.0) -> Reply:
+    def say(self, text: str, evidence_id: str, confidence: float = 1.0, reader: str | None = None) -> Reply:
         self._must_be_open()
         parts = speech.clauses(text)
         barred = [p for p in parts if is_barred_question(p, self.pack.barred_patterns)]
@@ -135,15 +135,15 @@ class Case:
         if barred:
             self.ledger.append(self.id, "refused", {"question": " ".join(barred), "evidence_id": evidence_id})
             if rest:      # keep the report that came with the question
-                self._record_speech(rest, text, evidence_id, confidence)
+                self._record_speech(rest, text, evidence_id, confidence, reader)
             follow = self._next()
             return self._spoken(Reply(check_outbound(f"{REFUSAL[self.lang]} {follow.text}"),
                                       follow.asking_for, follow.reason, True))
-        self._record_speech(text, text, evidence_id, confidence)
+        self._record_speech(text, text, evidence_id, confidence, reader)
         return self._spoken(self._next())
 
-    def _record_speech(self, heard: str, full: str, evidence_id: str, confidence: float) -> None:
-        ev = Evidence(id=evidence_id, source="speech", text=full, observations=self._observe(heard, confidence))
+    def _record_speech(self, heard: str, full: str, evidence_id: str, confidence: float, reader: str | None) -> None:
+        ev = Evidence(id=evidence_id, source="speech", text=full, reader=reader, observations=self._observe(heard, confidence))
         self.ledger.append(self.id, "evidence", ev.model_dump(mode="json"))
 
     def photo(self, ev: Evidence) -> Reply:

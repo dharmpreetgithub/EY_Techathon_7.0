@@ -64,6 +64,10 @@ class TaskPack(Strict):
             re.compile(p)
         return self
 
+    def vocabulary(self) -> list[str]:
+        """Words to help speech recognition. Never the expected value, which would lean the result."""
+        return sorted({k for c in self.claims for k in c.keywords if k.isascii()})
+
     def claim(self, claim_id: str) -> ClaimSpec:
         for c in self.claims:
             if c.id == claim_id:

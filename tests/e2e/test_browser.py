@@ -28,12 +28,13 @@ window.SpeechRecognition = window.webkitSpeechRecognition = class {
 
 
 @pytest.fixture
-def url(tmp_path):
+def url(tmp_path, request):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "PAKKA_DATA": str(tmp_path), "PAKKA_ROOT": str(ROOT), "PYTHONPATH": str(ROOT / "backend")}
-    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "--factory", "pakka.api:create_app", "--port", str(port),
+    env = {**os.environ, "PAKKA_DATA": str(tmp_path), "PAKKA_ROOT": str(ROOT), "SARVAM_API_KEY": "",
+           "PYTHONPATH": os.pathsep.join([str(ROOT / "backend"), str(Path(__file__).parent)])}
+    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "--factory", getattr(request, "param", "pakka.api:create_app"), "--port", str(port),
                           "--log-level", "warning"], env=env)
     base = f"http://127.0.0.1:{port}"
     for _ in range(50):
@@ -67,7 +68,7 @@ def ctx(video):
         b = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None,
                                args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                      f"--use-file-for-fake-video-capture={video}"])
-        c = b.new_context(viewport={"width": 390, "height": 844}, permissions=["camera"])
+        c = b.new_context(viewport={"width": 390, "height": 844}, permissions=["camera", "microphone"])
         c.add_init_script(FAKE_SPEECH)
         c.set_default_timeout(8000)
         c.errors = []
@@ -190,3 +191,34 @@ def test_blurred_file_is_sent_back(url, ctx, tmp_path):
     page.get_by_role("button", name="Use photo").click()
     # It came from the phone's files with no time in it, so that is reported first.
     sync_api.expect(page.locator(".ask h1")).to_contain_text("no time on it")
+
+
+@pytest.mark.parametrize("url", ["fake_sarvam_app:create"], indirect=True)
+def test_recorded_speech_is_sent_and_answered_aloud(url, ctx):
+    page = ctx.new_page()
+    played = []
+    page.on("response", lambda r: played.append(r.status) if "/speech?" in r.url else None)
+    page.goto(url)
+    page.get_by_role("button", name="Earthing connection loose").click()
+    sync_api.expect(page.locator(".ask h1")).to_contain_text("Earthing joint")
+    page.wait_for_load_state("networkidle")
+
+    def talk():
+        page.get_by_role("button", name="Talk", exact=True).click()
+        sync_api.expect(page.locator(".heard")).to_contain_text("Speak now")
+        shot(page, "9-recording")
+        page.wait_for_timeout(900)
+        page.get_by_role("button", name="Stop", exact=True).click()
+
+    talk()
+    page.get_by_text("Conversation").click()
+    sync_api.expect(page.locator(".log")).to_contain_text("earthing wire लगा दिया है")
+    page.wait_for_timeout(500)
+    assert played and set(played) <= {200, 206}
+    ctx.set_offline(True)
+    talk()
+    sync_api.expect(page.locator(".offline")).to_contain_text("1 saved")
+    ctx.set_offline(False)
+    sync_api.expect(page.locator(".offline")).to_have_count(0, timeout=12000)
+    sync_api.expect(page.locator(".log li.worker")).to_have_count(2)
+    assert not ctx.errors

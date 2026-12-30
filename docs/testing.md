@@ -5,8 +5,9 @@
 | `test_engine.py` | Limits, disagreements, repeated photos, refusals, tampering | Real speech or photos |
 | `test_scenarios.py` | 14 simulated cases from `scenarios/scenarios.yaml` | Real technicians |
 | `test_api.py` | A whole job through the server, image checks, bad requests | Many users at once |
+| `test_voice.py` | Sending recordings, failures, mixed-script wording, with a stand-in for Sarvam | How well Sarvam hears people |
 | `test_check_secrets.py` | What the secret check blocks and allows | Every kind of secret |
-| `e2e/test_browser.py` | The screens in Chromium: a disagreement, a lost signal, a photo with no time | A real phone, camera or voice |
+| `e2e/test_browser.py` | The screens in Chromium: a disagreement, a lost signal, a photo with no time, recorded speech | A real phone, camera or voice |
 
 There are no accuracy figures yet, for speech or for photos.
 

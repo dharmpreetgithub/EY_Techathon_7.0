@@ -26,10 +26,10 @@ UNITS = {
     "volt": {"volt", "volts", "v", "वोल्ट"},
     "bar": {"bar", "बार"},
 }
-NEG = {"nahi", "nahin", "nai", "not", "no", "mat", "नहीं", "नही", "ना"}
+NEG = {"nahi", "nahin", "nai", "not", "no", "mat", "नहीं", "नही"}
 PENDING = {"baaki", "baki", "pending", "बाकी"}
 DONE = {"done", "tight", "fixed", "lagaya", "laga", "gaya", "diya", "complete",
-        "गया", "दिया", "लगाया", "टाइट"}
+        "गया", "दिया", "लगाया", "लगा", "टाइट"}
 NO_PROBLEM = re.compile(
     r"(koi|कोई)\s+(problem|dikkat|issue|दिक्कत|प्रॉब्लम)\s+(nahi|nahin|नहीं|नही)|no (problem|issue)")
 HEDGE = re.compile(r"\b(shayad|lagta|lagbhag|andaza|maybe|around|approx\w*|probably)\b|शायद|लगता|लगभग|अंदाज")

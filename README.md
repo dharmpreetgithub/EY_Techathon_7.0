@@ -27,9 +27,10 @@ The readings above are simulated, and the pictures are generated test patterns.
 | Technician phone screen, reviewer screen, printable dossier | Built and tested in Chromium |
 | Saving on the phone without a signal | Built and tested in Chromium |
 | Photo checks: blur, darkness, capture time, repeated file | Built. Limits were set on generated images and need tuning on real photos |
-| Voice in and out | Uses the browser's own service. Tested with a stand-in, **not with a real voice** |
+| Voice in and out through Sarvam | Built. Tested with a stand-in for the service, **not yet with a real voice** |
+| Voice without a Sarvam key | Falls back to the browser's own service |
 | Reading what a photo shows | **Simulated.** The value is typed in, and the screens say so |
-| Sarvam speech, vision model, sign-in, hosting | **Not built yet** |
+| Vision model, sign-in, hosting | **Not built yet** |
 
 All jobs and scenarios are made up. Passing tests show that the rules and screens work. They say nothing
 about speech or photo accuracy, or about real users.
@@ -90,7 +91,17 @@ uvicorn --factory pakka.api:create_app --env-file .env
 Open http://localhost:8000 in Chrome. Press Ctrl+C to stop. Delete the `data` folder to start again.
 
 The camera and microphone work on `localhost`. From a phone they need an HTTPS address, which is not set
-up yet. Chrome sends voice to Google to turn it into text, so do not say private details while testing.
+up yet. With a Sarvam key, recordings go to Sarvam to be turned into text. Without one, Chrome sends voice to
+Google. Do not say private details while testing.
+
+### Turn on Sarvam speech
+
+1. Open `.env` in a text editor (on Windows: `notepad .env`).
+2. Paste your key straight after `SARVAM_API_KEY=`, with no spaces or quotes, and save.
+3. Check it with `python scripts/check_sarvam.py`. This uses a little of your credit.
+4. Stop the app if it is running, and start it again.
+
+The app keeps the words and drops the recording. Tap Talk, speak, then tap Stop. The limit is 28 seconds.
 
 ### Try the main case
 
@@ -108,7 +119,8 @@ Settings live in `.env`, which Git ignores. `.env.example` lists them without re
 | --- | --- | --- |
 | `PAKKA_READER` | `simulated`, or `none` to send photos with no reading | `simulated` |
 | `PAKKA_DATA` | Where cases and photos are kept | `data` |
-| `SARVAM_API_KEY`, `ANTHROPIC_API_KEY` | Not used yet. Reserved for live speech and photo reading | empty |
+| `SARVAM_API_KEY` | Turns on Sarvam speech. Empty means the browser's own voice service | empty |
+| `ANTHROPIC_API_KEY` | Not used yet. Reserved for live photo reading | empty |
 
 ## Test
 
@@ -151,6 +163,8 @@ How the parts fit together, and the API, are in [docs/architecture.md](docs/arch
 
 ## Known limits
 
+- Sarvam gives no confidence score for its words. A misheard number is caught only when it differs from the photo.
+- A misheard "done" can't support a claim by itself, because every claim needs a photo.
 - There is no sign-in. Anyone who can open the address can act as technician or reviewer, so keep it on your computer.
 - The record shows accidental or partial edits. Someone with full file access could rebuild it.
 - Phone photo time and location can be edited, so those checks do not prove a photo is authentic.

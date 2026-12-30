@@ -1,5 +1,6 @@
 """HTTP layer. Holds no state of its own: every request opens the ledger and reads the case from it."""
 
+import hashlib
 import json
 import os
 import re
@@ -9,7 +10,7 @@ from typing import Annotated, Iterator, Literal
 
 import yaml
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError
 
@@ -18,7 +19,9 @@ from .models import Evidence, Strict, Ticket
 from .pack import TaskPack, load_pack
 from .photos import MAX_BYTES, BadPhoto, check
 from .readers import READERS
+from .script import spoken
 from .session import Case, CaseClosed
+from .voice import HEAR_MODEL, MAX_BYTES as MAX_AUDIO, Sarvam, VoiceError
 
 SAFE_ID = r"^[A-Za-z0-9_-]{1,64}$"
 Id = Annotated[str, Field(pattern=SAFE_ID)]
@@ -46,7 +49,8 @@ class Review(Strict):
     reviewer: Annotated[str, Field(min_length=1, max_length=80)]
 
 
-def create_app(root: Path | None = None, data: Path | None = None, reader: str | None = None) -> FastAPI:
+def create_app(root: Path | None = None, data: Path | None = None, reader: str | None = None,
+               voice: Sarvam | None = None) -> FastAPI:
     root = root or Path(os.environ.get("PAKKA_ROOT", Path(__file__).resolve().parents[2]))
     data = data or Path(os.environ.get("PAKKA_DATA", root / "data"))
     photos = data / "photos"
@@ -54,6 +58,8 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     packs = {p.id: p for p in (load_pack(f) for f in sorted((root / "packs").glob("*.yaml")))}
     jobs = {j["id"]: j for j in yaml.safe_load((root / "scenarios/jobs.yaml").read_text(encoding="utf-8"))["jobs"]}
     photo_reader = READERS[reader or os.environ.get("PAKKA_READER", "simulated")]()
+    if voice is None and (key := os.environ.get("SARVAM_API_KEY", "").strip()):
+        voice = Sarvam(key)
     app = FastAPI(title="Pakka Saboot", version="0.2.0")
 
     def ledger() -> Iterator[Ledger]:
@@ -82,9 +88,13 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     async def bad_photo(_, e):
         return JSONResponse({"detail": str(e)}, 422)
 
+    @app.exception_handler(VoiceError)
+    async def voice_failed(_, e):       # 503 tells the phone to keep the recording and try later
+        return JSONResponse({"detail": str(e)}, 503 if e.retry else 422)
+
     @app.get("/api/health")
     def health():
-        return {"ok": True, "photo_reader": photo_reader.name}
+        return {"ok": True, "photo_reader": photo_reader.name, "voice": "sarvam" if voice else "browser"}
 
     @app.get("/api/jobs")
     def list_jobs(led: Led):
@@ -125,6 +135,39 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
         if not case.has_evidence(body.id):          # a resend after a lost reply is not a second statement
             case.say(body.text, body.id, body.confidence)
         return case.view()
+
+    @app.post("/api/cases/{case_id}/audio")
+    def add_audio(case_id: Id, led: Led, file: Annotated[UploadFile, File()], id: Annotated[str, Form(pattern=SAFE_ID)]):
+        case = load(led, case_id)
+        if case.has_evidence(id):
+            return case.view()
+        if case.phase() != "open":
+            raise CaseClosed(case_id)
+        if voice is None:
+            raise VoiceError("Live speech is not set up. Type instead.", retry=False)
+        raw = file.file.read(MAX_AUDIO + 1)
+        if not raw or len(raw) > MAX_AUDIO:
+            raise VoiceError("That recording is empty or too long. Try again.", retry=False)
+        words = voice.hear(raw, file.content_type or "", case.lang, case.pack.vocabulary())
+        if not words:
+            raise VoiceError("I could not hear that. Tap Talk and try again, or type.", retry=False)
+        case.say(words[:1000], id, reader=HEAR_MODEL)
+        return case.view()
+
+    @app.get("/api/cases/{case_id}/speech")
+    def latest_reply_aloud(case_id: Id, led: Led):
+        """Speaks the newest reply in the case and nothing else, so it can't be used to voice other text."""
+        case = load(led, case_id)
+        text = next((m["text"] for m in reversed(case.view()["messages"]) if m["who"] == "copilot"), None)
+        if voice is None or not text:
+            raise HTTPException(404, "Nothing to say.")
+        text = spoken(text, case.lang)
+        saved = data / "speech" / f"{hashlib.sha256(f'{case.lang}:{text}'.encode()).hexdigest()}.mp3"
+        if not saved.exists():          # the same wording is paid for once
+            sound = voice.speak(text, case.lang)
+            saved.parent.mkdir(exist_ok=True)
+            saved.write_bytes(sound)
+        return Response(saved.read_bytes(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/cases/{case_id}/photos")
     def add_photo(case_id: Id, led: Led, file: Annotated[UploadFile, File()], id: Annotated[str, Form(pattern=SAFE_ID)],

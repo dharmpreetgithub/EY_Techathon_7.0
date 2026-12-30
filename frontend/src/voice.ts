@@ -1,4 +1,4 @@
-/** Uses the browser's own speech service for now. Chrome sends the audio to Google to do this. */
+/** Speech in and out. With a Sarvam key the server does both. Without one the browser does, and Chrome sends the audio to Google. */
 interface Result { isFinal: boolean; 0: { transcript: string; confidence: number } }
 interface Recogniser {
   lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void
@@ -35,6 +35,39 @@ export function listen(lang: string, on: { heard(t: string): void; done(t: strin
   return () => r.stop()
 }
 
+const MAX_MS = 28_000                // Sarvam takes at most 30 seconds
+export const canRecord = typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices)
+
+/** Records until stopped. The recording is queued like a photo, so it survives a lost signal. */
+export function record(on: { done(sound: Blob): void; failed(why: string): void }) {
+  hush()
+  let stopped = false, rec: MediaRecorder | null = null, timer = 0
+  const stop = () => { stopped = true; clearTimeout(timer); if (rec?.state === 'recording') rec.stop() }
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }).then((mic) => {
+    const off = () => mic.getTracks().forEach((t) => t.stop())
+    if (stopped) { off(); return on.failed('Tap Talk, speak, then tap Stop.') }
+    const parts: Blob[] = [], began = Date.now()
+    rec = new MediaRecorder(mic, { audioBitsPerSecond: 32_000 })
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data) }
+    rec.onstop = () => {
+      off()
+      if (!parts.length || Date.now() - began < 500) return on.failed('Tap Talk, speak, then tap Stop.')
+      on.done(new Blob(parts, { type: rec!.mimeType }))
+    }
+    rec.start()
+    timer = window.setTimeout(stop, MAX_MS)
+  }).catch(() => on.failed('Microphone is blocked. Allow it in the browser, or type instead.'))
+  return stop
+}
+
+let playing: HTMLAudioElement | null = null
+/** Plays the server's voice, and falls back to the browser's if that fails. */
+export function speakFrom(url: string, text: string, lang: string) {
+  hush()
+  const a = playing = new Audio(url)
+  a.play().catch(() => { if (playing === a) speak(text, lang) })
+}
+
 export function speak(text: string, lang: string) {
   if (!('speechSynthesis' in window)) return
   hush()
@@ -44,4 +77,4 @@ export function speak(text: string, lang: string) {
   if (voice) u.voice = voice
   speechSynthesis.speak(u)
 }
-export const hush = () => { if ('speechSynthesis' in window) speechSynthesis.cancel() }
+export const hush = () => { playing?.pause(); playing = null; if ('speechSynthesis' in window) speechSynthesis.cancel() }

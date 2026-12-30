@@ -3,7 +3,7 @@ import { call, CaseView, getCase, post, Refused, remember } from './api'
 import { Clash, Mark, OUTCOME, PHASE, Simulated } from './parts'
 import { PhotoSheet, Taken } from './PhotoSheet'
 import { add, Capture, flush, waiting } from './queue'
-import { canListen, hush, listen, speak } from './voice'
+import { canListen, canRecord, hush, listen, record, speak, speakFrom } from './voice'
 
 const newId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 const where = () => new Promise<Record<string, string>>((ok) => navigator.geolocation?.getCurrentPosition(
@@ -17,14 +17,18 @@ export function Worker({ id }: { id: string }) {
   const [typing, setTyping] = useState(false)
   const [camera, setCamera] = useState(false)
   const [simulate, setSimulate] = useState(true)
+  const [live, setLive] = useState(false)                       // true = Sarvam, through the server
   const [muted, setMuted] = useState(localStorage.getItem('muted') === '1')
   const stopListening = useRef<(() => void) | null>(null)
   const quiet = useRef(muted); quiet.current = muted
+  const sarvam = useRef(live); sarvam.current = live
 
   const show = useCallback((next: CaseView, aloud = true) => {
     setV(next)
     const last = [...next.messages].reverse().find((m) => m.who === 'copilot')
-    if (aloud && last?.text && !quiet.current) speak(last.text, next.lang)
+    if (!aloud || !last?.text || quiet.current) return
+    if (sarvam.current) speakFrom(`/api/cases/${next.case}/speech?n=${next.messages.length}`, last.text, next.lang)
+    else speak(last.text, next.lang)
   }, [])
   const sync = useCallback(async () => {
     const { views, errors } = await flush()
@@ -36,10 +40,13 @@ export function Worker({ id }: { id: string }) {
 
   useEffect(() => {
     getCase(id).then((x) => show(x, false)).catch((e) => setError(e instanceof Refused ? 'This job does not exist.' : 'This job could not be loaded. Check your signal.'))
-    call<{ photo_reader: string }>('/health').then((h) => setSimulate(h.photo_reader === 'simulated')).catch(() => {})
+    call<{ photo_reader: string; voice: string }>('/health').then((h) => {
+      setSimulate(h.photo_reader === 'simulated'); setLive(h.voice === 'sarvam')
+      localStorage.setItem('voice', h.voice)
+    }).catch(() => setLive(localStorage.getItem('voice') === 'sarvam'))       // no signal: use what this phone last saw
     sync()
     window.addEventListener('online', sync)
-    return () => { window.removeEventListener('online', sync); hush() }
+    return () => { window.removeEventListener('online', sync); stopListening.current?.(); hush() }
   }, [id, show, sync])
   useEffect(() => {
     if (!queued) return
@@ -51,6 +58,14 @@ export function Worker({ id }: { id: string }) {
   const say = (text: string, confidence = 1) => capture({ kind: 'say', caseId: id, id: newId(), text, confidence })
   const talk = () => {
     if (heard !== null) return stopListening.current?.()
+    if (live && canRecord) {
+      setError(''); setHeard('Speak now, then tap Stop.')
+      stopListening.current = record({
+        done: (file) => { setHeard(null); capture({ kind: 'audio', caseId: id, id: newId(), file }) },
+        failed: (why) => { setHeard(null); setError(why) },
+      })
+      return
+    }
     if (!canListen) { setTyping(true); return setError('This browser has no voice input. Use Chrome, or type here.') }
     setError(''); setHeard('')
     stopListening.current = listen(v!.lang, {
@@ -83,7 +98,7 @@ export function Worker({ id }: { id: string }) {
     <main className="worker">
       <header className="bar"><a href="#/" aria-label="Back to jobs">←</a><span><b>{v.ticket.title}</b><small>{v.case}</small></span>
         <button className="quiet" aria-pressed={muted} onClick={() => { setMuted(!muted); localStorage.setItem('muted', muted ? '0' : '1'); hush() }}>{muted ? 'Voice off' : 'Voice on'}</button></header>
-      {queued > 0 && <p className="offline" role="status">{queued} saved on this phone. Waiting for a signal.</p>}
+      {queued > 0 && <p className="offline" role="status">{queued} saved on this phone. Waiting to send.</p>}
       {returned && <p className="returned"><b>Reviewer sent this back:</b> {returned.note}</p>}
 
       {v.phase !== 'open' ? (
