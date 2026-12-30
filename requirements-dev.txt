@@ -1,0 +1,2 @@
+# Everything needed to run the app and its tests. Versions are set in pyproject.toml.
+-e .[dev]

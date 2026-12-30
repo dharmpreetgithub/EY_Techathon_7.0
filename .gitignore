@@ -1,0 +1,49 @@
+# Secrets: only the example file, which holds no values, may be committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+secrets/
+.streamlit/secrets.toml
+
+# Case records and site photos, which can identify people and places
+data/
+*.db
+*.db-*
+*.sqlite*
+*.jpg
+*.jpeg
+*.heic
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Editors, system files, personal notes and packaged copies
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
+*.log
+*.zip
+*.bundle

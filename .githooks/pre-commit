@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stops a commit that holds a secret, a personal email address or a site photo.
+# Turn it on once per copy: git config core.hooksPath .githooks
+PY=$(command -v python || command -v python3) || { echo "Python is needed to check for secrets."; exit 1; }
+exec "$PY" scripts/check_secrets.py --staged
