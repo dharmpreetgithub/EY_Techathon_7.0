@@ -2,7 +2,7 @@ import { call, CaseView, Refused, remember } from './api'
 
 /** Captures wait here, in order, until the server has them. Each keeps its own id, so a resend is harmless. */
 export type Capture =
-  | { kind: 'say'; caseId: string; id: string; text: string; confidence: number }
+  | { kind: 'say'; caseId: string; id: string; text: string; confidence: number; via: 'typed' | 'browser' | 'demo' }
   | { kind: 'audio'; caseId: string; id: string; file: Blob }
   | { kind: 'photo'; caseId: string; id: string; claim: string; file: Blob; fields: Record<string, string> }
 
@@ -21,7 +21,7 @@ async function deliver(c: Capture): Promise<CaseView> {
   if (c.kind === 'say') {
     return remember(await call(`/cases/${c.caseId}/utterances`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: c.id, text: c.text, confidence: c.confidence }) }))
+      body: JSON.stringify({ id: c.id, text: c.text, confidence: c.confidence, via: c.via ?? 'typed' }) }))
   }
   const form = new FormData()
   if (c.kind === 'audio') {

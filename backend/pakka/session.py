@@ -133,7 +133,7 @@ class Case:
         barred = [p for p in parts if is_barred_question(p, self.pack.barred_patterns)]
         rest = " ".join(p for p in parts if p not in barred)
         if barred:
-            self.ledger.append(self.id, "refused", {"question": " ".join(barred), "evidence_id": evidence_id})
+            self.ledger.append(self.id, "refused", {"question": " ".join(barred), "evidence_id": evidence_id, "reader": reader})
             if rest:      # keep the report that came with the question
                 self._record_speech(rest, text, evidence_id, confidence, reader)
             follow = self._next()
@@ -230,6 +230,7 @@ class Case:
             "open_items": [r.model_dump(mode="json") for r in results
                            if r.status not in (S.SUPPORTED, S.EXPERT_ONLY)],
             "simulated": any(e.payload.get("reader") == "simulated" for e in events if e.type == "evidence"),
+            "demo_speech": any(e.payload.get("reader") == "demo" for e in events if e.type in ("evidence", "refused")),
             "for_expert": [r.statement for r in results if r.status is S.EXPERT_ONLY],
             "questions_refused": refused,
             "supported": [r.model_dump(mode="json") for r in results if r.status is S.SUPPORTED],

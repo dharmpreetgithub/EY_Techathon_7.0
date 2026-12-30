@@ -20,6 +20,9 @@ data/
 *.jpeg
 *.heic
 
+# Speech model for this computer (about 1 GB)
+models/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -27,8 +27,9 @@ The readings above are simulated, and the pictures are generated test patterns.
 | Technician phone screen, reviewer screen, printable dossier | Built and tested in Chromium |
 | Saving on the phone without a signal | Built and tested in Chromium |
 | Photo checks: blur, darkness, capture time, repeated file | Built. Limits were set on generated images and need tuning on real photos |
-| Voice in and out through Sarvam | Built. Tested with a stand-in for the service, **not yet with a real voice** |
-| Voice without a Sarvam key | Falls back to the browser's own service |
+| Voice through Azure AI Speech (or Sarvam) | Built. Tested with stand-ins, **not yet with the live service** |
+| Listening on this computer, no account | Built. Run for real on computer-made voices, **not yet on a person's voice** |
+| Demo speech | Built. Sample sentences to pick from, labelled as demo on every screen |
 | Reading what a photo shows | **Simulated.** The value is typed in, and the screens say so |
 | Vision model, sign-in, hosting | **Not built yet** |
 
@@ -91,17 +92,34 @@ uvicorn --factory pakka.api:create_app --env-file .env
 Open http://localhost:8000 in Chrome. Press Ctrl+C to stop. Delete the `data` folder to start again.
 
 The camera and microphone work on `localhost`. From a phone they need an HTTPS address, which is not set
-up yet. With a Sarvam key, recordings go to Sarvam to be turned into text. Without one, Chrome sends voice to
-Google. Do not say private details while testing.
+up yet. A cloud speech service receives your recordings if you set one up. With no speech set up, Chrome sends voice
+to Google. The on-computer option sends nothing. The app keeps the words and drops the recording. Do not say private details while testing.
 
-### Turn on Sarvam speech
+### Turn on speech
 
-1. Open `.env` in a text editor (on Windows: `notepad .env`).
-2. Paste your key straight after `SARVAM_API_KEY=`, with no spaces or quotes, and save.
-3. Check it with `python scripts/check_sarvam.py`. This uses a little of your credit.
-4. Stop the app if it is running, and start it again.
+Pick any of these. With nothing set up, the browser listens and speaks. Restart the app after a change.
 
-The app keeps the words and drops the recording. Tap Talk, speak, then tap Stop. The limit is 28 seconds.
+**Azure AI Speech (recommended).** Full-time university students can get credit without a card at
+[Azure for Students](https://azure.microsoft.com/en-in/free/students).
+
+1. In the [Azure portal](https://portal.azure.com), create a **Speech** resource in the region **Central India**.
+2. Open **Keys and Endpoint** on that resource, and copy Key 1.
+3. Open `.env` (on Windows: `notepad .env`). Put the key after `AZURE_SPEECH_KEY=` and `centralindia` after
+   `AZURE_SPEECH_REGION=`, with no spaces or quotes.
+4. Run `python scripts/check_speech.py`. It uses a little of your credit.
+
+**On this computer, with no account.** This listens only, so the browser still does the speaking.
+
+```bash
+pip install -e ".[local-speech]"
+python scripts/get_local_speech.py      # downloads 540 MB once, and uses 1 GB of disk
+```
+
+**Demo mode.** Set `SPEECH_TO_TEXT=demo`. Talk then offers sample sentences and hears nothing. The phone, the reviewer
+screen and the dossier all say so.
+
+To try your own recordings: `python scripts/check_speech.py my-recording.wav` (16-bit mono WAV, 30 seconds at most).
+Why Azure was chosen, and what has been tried, is in [docs/speech-providers.md](docs/speech-providers.md).
 
 ### Try the main case
 
@@ -119,7 +137,10 @@ Settings live in `.env`, which Git ignores. `.env.example` lists them without re
 | --- | --- | --- |
 | `PAKKA_READER` | `simulated`, or `none` to send photos with no reading | `simulated` |
 | `PAKKA_DATA` | Where cases and photos are kept | `data` |
-| `SARVAM_API_KEY` | Turns on Sarvam speech. Empty means the browser's own voice service | empty |
+| `SPEECH_TO_TEXT` | `auto`, `browser`, `demo`, or a list such as `azure,local`, tried in order | `auto` |
+| `TEXT_TO_SPEECH` | `auto`, `browser`, or a list such as `azure` | `auto` |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Turn on Azure speech | empty |
+| `SARVAM_API_KEY` | Turns on Sarvam speech | empty |
 | `ANTHROPIC_API_KEY` | Not used yet. Reserved for live photo reading | empty |
 
 ## Test
@@ -140,7 +161,7 @@ EY_Techathon_7.0/
 ├── packs/                One file per task: claims, limits and wording
 ├── scenarios/            Made-up jobs and simulated test cases
 ├── tests/                Rule, server and secret-check tests; browser tests in e2e/
-├── scripts/              Text demo and secret check
+├── scripts/              Text demo, speech set-up and check, secret check
 ├── docs/                 Architecture, API, testing and images
 ├── .githooks/            Runs the secret check before each commit
 ├── .env.example          Settings, with no real values
@@ -155,7 +176,7 @@ How the parts fit together, and the API, are in [docs/architecture.md](docs/arch
 
 ## Keeping secrets out
 
-- Real keys go only in `.env`. Case records and site photos stay in `data/`. Git ignores both.
+- Real keys go only in `.env`. Case records and site photos stay in `data/`. Git ignores both, and the speech model in `models/`.
 - The hook from step 3 stops a commit that holds a key, an email address, a database or a site photo.
 - To check every past commit as well, run `python scripts/check_secrets.py --history`.
 - The check catches common mistakes, not every secret. If a key is ever pushed, cancel it with its provider
@@ -163,7 +184,7 @@ How the parts fit together, and the API, are in [docs/architecture.md](docs/arch
 
 ## Known limits
 
-- Sarvam gives no confidence score for its words. A misheard number is caught only when it differs from the photo.
+- The speech services used give no usable confidence score. A misheard number is caught only when it differs from the photo.
 - A misheard "done" can't support a claim by itself, because every claim needs a photo.
 - There is no sign-in. Anyone who can open the address can act as technician or reviewer, so keep it on your computer.
 - The record shows accidental or partial edits. Someone with full file access could rebuild it.

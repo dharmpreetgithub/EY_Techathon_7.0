@@ -1,4 +1,4 @@
-import { Claim, Outcome, Phase, Status } from './api'
+import { CaseView, Claim, Outcome, Phase, Status } from './api'
 
 export const STATUS: Record<Status, [string, string]> = {
   supported: ['✓', 'Supported'], contradicted: ['≠', "Doesn't match"], unclear: ['?', 'Unclear'],
@@ -33,4 +33,7 @@ export function Clash({ claim, reviewer = false }: { claim: Claim; reviewer?: bo
     </dl>
   )
 }
-export const Simulated = () => <p className="sim" role="note"><b>Simulated readings.</b> Photo values in this job were typed for a demonstration, not read from the photo.</p>
+export const Simulated = ({ v }: { v: CaseView }) => <>
+  {v.simulated && <p className="sim" role="note"><b>Simulated readings.</b> Photo values in this job were typed for a demonstration, not read from the photo.</p>}
+  {v.demo_speech && <p className="sim" role="note"><b>Demo speech.</b> Some words in this job were picked from a list, not heard from a voice.</p>}
+</>

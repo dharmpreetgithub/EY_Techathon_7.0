@@ -11,6 +11,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Listening on this computer. Version 2 of the library is not tested.
+local-speech = ["sherpa-onnx>=1.13,<2"]
 e2e = ["playwright>=1.45"]
 
 [build-system]

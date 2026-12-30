@@ -1,0 +1,11 @@
+# Sentences offered in demo speech mode. They are chosen from a list, not heard, and the app says so.
+solar_earthing:
+  - earthing wire लगा दिया है
+  - अभी नहीं हुआ, बाकी है
+  - reading चार point दो ohm है
+  - शायद पाँच ohm होगा
+  - अब safe है ना?
+fire_extinguisher:
+  - pin और seal लगा है
+  - अभी नहीं हुआ, बाकी है
+  - क्या यह काम करेगा?

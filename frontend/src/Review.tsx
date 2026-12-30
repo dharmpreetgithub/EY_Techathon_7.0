@@ -9,7 +9,7 @@ const about = (v: CaseView, claim: string) => v.evidence.filter((e) => e.observa
 function readAs(e: Evidence, claim: string) {
   const o = e.observations.find((x) => x.claim_id === claim)!
   const what = o.value !== null ? `${o.value}${o.unit ? ` ${o.unit}` : ''}` : o.visible === null ? 'Nothing read' : e.source === 'speech' ? (o.visible ? 'Done' : 'Not done') : o.visible ? 'Item visible' : 'Item not visible'
-  return e.reader === 'simulated' ? `${what} (simulated)` : what
+  return e.reader === 'simulated' ? `${what} (simulated)` : e.reader === 'demo' ? `${what} (demo speech)` : what
 }
 
 function EvidenceList({ v, claim }: { v: CaseView; claim: Claim }) {
@@ -60,7 +60,7 @@ export function Review({ id }: { id?: string }) {
           <header className="head"><a className="back" href="#/review">← All jobs</a><h1>{v.ticket.title}</h1>
             <p>{v.case}, assigned {when(v.ticket.assigned_at)}. {PHASE[v.phase]}.</p>
             <p className={`outcome ${v.outcome}`}>{OUTCOME[v.outcome]}</p><a href={`#/dossier/${v.case}`}>Open printable dossier</a></header>
-          {v.simulated && <Simulated />}
+          <Simulated v={v} />
           <div className="split">
             <ul className="claims" aria-label="Claims">{sorted(v.claims).map((c) => <li key={c.claim_id}><button aria-pressed={c.claim_id === pick} onClick={() => setPick(c.claim_id)}><Mark s={c.status} /><span>{c.statement}</span></button></li>)}</ul>
             {claim && <section className="detail"><h2>{claim.statement}</h2><p>{claim.explanation}</p><Clash claim={claim} reviewer />
@@ -91,7 +91,7 @@ export function Dossier({ id }: { id: string }) {
       <h1>Evidence dossier: {v.ticket.title}</h1>
       <p>{v.case}. {v.task_pack.name}, version {v.task_pack.version}. Assigned {when(v.ticket.assigned_at)}, last updated {when(v.updated_at)}.</p>
       <p className={`outcome ${v.outcome}`}>{OUTCOME[v.outcome]}</p><p><b>{v.notice}</b></p>
-      {v.simulated && <Simulated />}
+      <Simulated v={v} />
       {sorted(v.claims).map((c) => <section key={c.claim_id}><h2>{c.statement}</h2><p><Mark s={c.status} /> {c.explanation}</p><Clash claim={c} reviewer />{c.kind !== 'expert_only' && <EvidenceList v={v} claim={c} />}</section>)}
       {v.past_disagreements.length > 0 && <section><h2>Disagreements raised during the job</h2><ul className="past">{v.past_disagreements.map((d, i) => <li key={i}>{v.claims.find((c) => c.claim_id === d.claim)?.name}: “{d.text}”</li>)}</ul></section>}
       {v.questions_refused.length > 0 && <section><h2>Questions left for the reviewer</h2><ul>{v.questions_refused.map((q, i) => <li key={i}>“{q}”</li>)}</ul></section>}

@@ -100,3 +100,6 @@ input, select, textarea { width: 100%; min-height: 48px; padding: .5rem .75rem; 
 
 .past li::first-letter { text-transform: uppercase; }
 @page { margin: 16mm; }
+
+.samples { display: grid; gap: .4rem; max-height: 45dvh; overflow: auto; margin-bottom: .6rem; } .samples p { margin: 0; }
+.samples button { text-align: left; font-weight: 500; }

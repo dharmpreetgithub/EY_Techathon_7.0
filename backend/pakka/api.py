@@ -21,7 +21,7 @@ from .photos import MAX_BYTES, BadPhoto, check
 from .readers import READERS
 from .script import spoken
 from .session import Case, CaseClosed
-from .voice import HEAR_MODEL, MAX_BYTES as MAX_AUDIO, Sarvam, VoiceError
+from .voice import MAX_BYTES as MAX_AUDIO, Voice, VoiceError, choose
 
 SAFE_ID = r"^[A-Za-z0-9_-]{1,64}$"
 Id = Annotated[str, Field(pattern=SAFE_ID)]
@@ -36,6 +36,7 @@ class Utterance(Strict):
     id: Id
     text: Annotated[str, Field(min_length=1, max_length=1000)]
     confidence: Annotated[float, Field(ge=0, le=1)] = 1.0
+    via: Literal["typed", "browser", "demo"] = "typed"
 
 
 class Skip(Strict):
@@ -50,7 +51,7 @@ class Review(Strict):
 
 
 def create_app(root: Path | None = None, data: Path | None = None, reader: str | None = None,
-               voice: Sarvam | None = None) -> FastAPI:
+               voice: Voice | None = None) -> FastAPI:
     root = root or Path(os.environ.get("PAKKA_ROOT", Path(__file__).resolve().parents[2]))
     data = data or Path(os.environ.get("PAKKA_DATA", root / "data"))
     photos = data / "photos"
@@ -58,8 +59,8 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     packs = {p.id: p for p in (load_pack(f) for f in sorted((root / "packs").glob("*.yaml")))}
     jobs = {j["id"]: j for j in yaml.safe_load((root / "scenarios/jobs.yaml").read_text(encoding="utf-8"))["jobs"]}
     photo_reader = READERS[reader or os.environ.get("PAKKA_READER", "simulated")]()
-    if voice is None and (key := os.environ.get("SARVAM_API_KEY", "").strip()):
-        voice = Sarvam(key)
+    voice = voice or choose(root / "models")
+    samples = yaml.safe_load((root / "scenarios/demo_speech.yaml").read_text(encoding="utf-8")) if voice.demo else {}
     app = FastAPI(title="Pakka Saboot", version="0.2.0")
 
     def ledger() -> Iterator[Ledger]:
@@ -94,7 +95,8 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "photo_reader": photo_reader.name, "voice": "sarvam" if voice else "browser"}
+        return {"ok": True, "photo_reader": photo_reader.name, "listen": voice.listens, "speak": voice.speaks,
+                "heard_by": [x.name for x in voice.listeners]}
 
     @app.get("/api/jobs")
     def list_jobs(led: Led):
@@ -133,8 +135,12 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
     def utterance(case_id: Id, body: Utterance, led: Led):
         case = load(led, case_id)
         if not case.has_evidence(body.id):          # a resend after a lost reply is not a second statement
-            case.say(body.text, body.id, body.confidence)
+            case.say(body.text, body.id, body.confidence, "demo" if voice.demo and body.via != "typed" else body.via)
         return case.view()
+
+    @app.get("/api/cases/{case_id}/demo-speech")
+    def demo_speech(case_id: Id, led: Led) -> list[str]:
+        return samples.get(load(led, case_id).pack.id, [])
 
     @app.post("/api/cases/{case_id}/audio")
     def add_audio(case_id: Id, led: Led, file: Annotated[UploadFile, File()], id: Annotated[str, Form(pattern=SAFE_ID)]):
@@ -143,15 +149,13 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
             return case.view()
         if case.phase() != "open":
             raise CaseClosed(case_id)
-        if voice is None:
-            raise VoiceError("Live speech is not set up. Type instead.", retry=False)
         raw = file.file.read(MAX_AUDIO + 1)
         if not raw or len(raw) > MAX_AUDIO:
             raise VoiceError("That recording is empty or too long. Try again.", retry=False)
-        words = voice.hear(raw, file.content_type or "", case.lang, case.pack.vocabulary())
+        words, heard_by = voice.hear(raw, file.content_type or "", case.lang, case.pack.vocabulary())
         if not words:
             raise VoiceError("I could not hear that. Tap Talk and try again, or type.", retry=False)
-        case.say(words[:1000], id, reader=HEAR_MODEL)
+        case.say(words[:1000], id, reader=heard_by)
         return case.view()
 
     @app.get("/api/cases/{case_id}/speech")
@@ -159,7 +163,7 @@ def create_app(root: Path | None = None, data: Path | None = None, reader: str |
         """Speaks the newest reply in the case and nothing else, so it can't be used to voice other text."""
         case = load(led, case_id)
         text = next((m["text"] for m in reversed(case.view()["messages"]) if m["who"] == "copilot"), None)
-        if voice is None or not text:
+        if not voice.speakers or not text:
             raise HTTPException(404, "Nothing to say.")
         text = spoken(text, case.lang)
         saved = data / "speech" / f"{hashlib.sha256(f'{case.lang}:{text}'.encode()).hexdigest()}.mp3"

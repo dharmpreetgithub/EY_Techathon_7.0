@@ -17,17 +17,18 @@ export function Worker({ id }: { id: string }) {
   const [typing, setTyping] = useState(false)
   const [camera, setCamera] = useState(false)
   const [simulate, setSimulate] = useState(true)
-  const [live, setLive] = useState(false)                       // true = Sarvam, through the server
+  const [listens, setListens] = useState('browser')             // browser, server or demo
+  const [samples, setSamples] = useState<string[] | null>(null) // demo sentences on offer
   const [muted, setMuted] = useState(localStorage.getItem('muted') === '1')
   const stopListening = useRef<(() => void) | null>(null)
   const quiet = useRef(muted); quiet.current = muted
-  const sarvam = useRef(live); sarvam.current = live
+  const serverVoice = useRef(false)
 
   const show = useCallback((next: CaseView, aloud = true) => {
     setV(next)
     const last = [...next.messages].reverse().find((m) => m.who === 'copilot')
     if (!aloud || !last?.text || quiet.current) return
-    if (sarvam.current) speakFrom(`/api/cases/${next.case}/speech?n=${next.messages.length}`, last.text, next.lang)
+    if (serverVoice.current) speakFrom(`/api/cases/${next.case}/speech?n=${next.messages.length}`, last.text, next.lang)
     else speak(last.text, next.lang)
   }, [])
   const sync = useCallback(async () => {
@@ -40,10 +41,10 @@ export function Worker({ id }: { id: string }) {
 
   useEffect(() => {
     getCase(id).then((x) => show(x, false)).catch((e) => setError(e instanceof Refused ? 'This job does not exist.' : 'This job could not be loaded. Check your signal.'))
-    call<{ photo_reader: string; voice: string }>('/health').then((h) => {
-      setSimulate(h.photo_reader === 'simulated'); setLive(h.voice === 'sarvam')
-      localStorage.setItem('voice', h.voice)
-    }).catch(() => setLive(localStorage.getItem('voice') === 'sarvam'))       // no signal: use what this phone last saw
+    call<{ photo_reader: string; listen: string; speak: string }>('/health').then((h) => {
+      setSimulate(h.photo_reader === 'simulated'); setListens(h.listen); serverVoice.current = h.speak === 'server'
+      localStorage.setItem('listens', h.listen)
+    }).catch(() => setListens(localStorage.getItem('listens') ?? 'browser'))       // no signal: use what this phone last saw
     sync()
     window.addEventListener('online', sync)
     return () => { window.removeEventListener('online', sync); stopListening.current?.(); hush() }
@@ -55,10 +56,14 @@ export function Worker({ id }: { id: string }) {
   }, [queued, sync])
 
   const capture = async (c: Capture) => { setError(''); await add(c); setQueued(await waiting(id)); await sync() }
-  const say = (text: string, confidence = 1) => capture({ kind: 'say', caseId: id, id: newId(), text, confidence })
+  const say = (text: string, via: 'typed' | 'browser' | 'demo', confidence = 1) => capture({ kind: 'say', caseId: id, id: newId(), text, confidence, via })
   const talk = () => {
     if (heard !== null) return stopListening.current?.()
-    if (live && canRecord) {
+    if (listens === 'demo') {
+      if (samples) return setSamples(null)
+      return void call<string[]>(`/cases/${id}/demo-speech`).then(setSamples).catch(() => setError('The sample sentences could not be loaded.'))
+    }
+    if (listens === 'server' && canRecord) {
       setError(''); setHeard('Speak now, then tap Stop.')
       stopListening.current = record({
         done: (file) => { setHeard(null); capture({ kind: 'audio', caseId: id, id: newId(), file }) },
@@ -70,7 +75,7 @@ export function Worker({ id }: { id: string }) {
     setError(''); setHeard('')
     stopListening.current = listen(v!.lang, {
       heard: setHeard,
-      done: (t, c) => { setHeard(null); say(t, c) },
+      done: (t, c) => { setHeard(null); say(t, 'browser', c) },
       failed: (why) => { setHeard(null); setError(why) },
     })
   }
@@ -115,7 +120,7 @@ export function Worker({ id }: { id: string }) {
 
       <section className="checks"><h2>{ready} of {checks.length} ready</h2>
         <ul>{checks.map((c) => <li key={c.claim_id} className={c.claim_id === v.ask?.claim ? 'now' : ''}><span>{c.name}</span><Mark s={c.status} /></li>)}</ul></section>
-      {v.simulated && <Simulated />}
+      <Simulated v={v} />
       <details className="log"><summary>Conversation</summary><ol>{v.messages.map((m, i) => (
         <li key={i} className={m.who}>{m.photo ? <img src={`/api/cases/${v.case}/photos/${m.photo}`} alt="Photo you sent" loading="lazy" /> : m.skipped ? 'Skipped this check' : m.text || PHASE.accepted}</li>
       ))}</ol></details>
@@ -124,8 +129,10 @@ export function Worker({ id }: { id: string }) {
         {typing && <form onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault()
           const box = e.currentTarget.elements.namedItem('t') as HTMLInputElement
-          if (box.value.trim()) { say(box.value.trim()); box.value = '' }
+          if (box.value.trim()) { say(box.value.trim(), 'typed'); box.value = '' }
         }}><input name="t" autoFocus autoComplete="off" maxLength={1000} aria-label="Type what you would say" placeholder="4.2 ohm" /><button>Send</button></form>}
+        {samples && <div className="samples" role="group" aria-label="Demo speech"><p><b>Demo speech.</b> Pick a sentence. Nothing is being heard.</p>
+          {samples.map((s) => <button key={s} onClick={() => { setSamples(null); say(s, 'demo') }}>{s}</button>)}</div>}
         {heard !== null && <p className="heard" aria-live="polite">{heard || 'Listening…'}</p>}
         <div className="keys">
           <button onClick={() => { hush(); setCamera(true) }}>Photo</button>

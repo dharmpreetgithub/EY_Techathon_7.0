@@ -19,7 +19,7 @@ export interface Message {
 export type Phase = 'open' | 'submitted' | 'accepted' | 'taken_over'
 export type Outcome = 'evidence_complete' | 'evidence_incomplete' | 'needs_expert_review'
 export interface CaseView {
-  case: string; phase: Phase; lang: 'hi-en' | 'en'; outcome: Outcome; notice: string; simulated: boolean
+  case: string; phase: Phase; lang: 'hi-en' | 'en'; outcome: Outcome; notice: string; simulated: boolean; demo_speech: boolean
   ticket: { id: string; title: string; assigned_at: string; lat: number | null; lon: number | null; fields: Record<string, string> }
   task_pack: { id: string; version: string; name: string }
   ask: { claim: string; reason: string; text: string } | null

@@ -32,7 +32,7 @@ def url(tmp_path, request):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "PAKKA_DATA": str(tmp_path), "PAKKA_ROOT": str(ROOT), "SARVAM_API_KEY": "",
+    env = {**os.environ, "PAKKA_DATA": str(tmp_path), "PAKKA_ROOT": str(ROOT), "SPEECH_TO_TEXT": "browser", "TEXT_TO_SPEECH": "browser",
            "PYTHONPATH": os.pathsep.join([str(ROOT / "backend"), str(Path(__file__).parent)])}
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "--factory", getattr(request, "param", "pakka.api:create_app"), "--port", str(port),
                           "--log-level", "warning"], env=env)
@@ -193,7 +193,7 @@ def test_blurred_file_is_sent_back(url, ctx, tmp_path):
     sync_api.expect(page.locator(".ask h1")).to_contain_text("no time on it")
 
 
-@pytest.mark.parametrize("url", ["fake_sarvam_app:create"], indirect=True)
+@pytest.mark.parametrize("url", ["fake_speech_app:create"], indirect=True)
 def test_recorded_speech_is_sent_and_answered_aloud(url, ctx):
     page = ctx.new_page()
     played = []
@@ -221,4 +221,20 @@ def test_recorded_speech_is_sent_and_answered_aloud(url, ctx):
     ctx.set_offline(False)
     sync_api.expect(page.locator(".offline")).to_have_count(0, timeout=12000)
     sync_api.expect(page.locator(".log li.worker")).to_have_count(2)
+    assert not ctx.errors
+
+
+@pytest.mark.parametrize("url", ["fake_speech_app:demo"], indirect=True)
+def test_demo_speech_says_it_is_a_demo(url, ctx):
+    page = ctx.new_page()
+    page.goto(url)
+    page.get_by_role("button", name="Earthing connection loose").click()
+    sync_api.expect(page.locator(".ask h1")).to_contain_text("Earthing joint")
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name="Talk", exact=True).click()
+    sync_api.expect(page.get_by_text("Nothing is being heard")).to_be_visible()
+    shot(page, "10-demo")
+    page.get_by_role("button", name="अब safe है ना?").click()
+    sync_api.expect(page.locator(".refused")).to_contain_text("decide nahi kar sakta")
+    sync_api.expect(page.locator(".sim")).to_contain_text("Demo speech")
     assert not ctx.errors
